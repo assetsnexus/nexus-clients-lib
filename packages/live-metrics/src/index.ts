@@ -68,3 +68,5 @@ export {
   type SessionHandle,
   type HistoryPage,
 } from './client.js'
+
+export * from './shared-stream.js'
