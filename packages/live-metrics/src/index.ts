@@ -17,6 +17,7 @@ export {
   trimPoints,
   trimPointsSince,
   mergeTrimPoints,
+  tsMs,
 } from './series.js'
 
 export { createMetricsStore, type MetricsStore, type MetricsStoreOptions } from './metrics-store.js'

@@ -6,6 +6,7 @@ import {
   parseSeriesKey,
   trimPoints,
   trimPointsSince,
+  tsMs,
 } from './series.js'
 
 describe('series keys', () => {
@@ -54,5 +55,52 @@ describe('point trimming', () => {
       { t: '2026-01-01T00:00:01.000Z', v: 2 },
       { t: '2026-01-01T00:00:02.000Z', v: 9 },
     ])
+  })
+})
+
+describe('hot-path identity + append', () => {
+  const at = (sec: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, sec)).toISOString()
+
+  it('trimPointsSince returns the same array when nothing is dropped', () => {
+    const pts = [{ t: at(10), v: 1 }, { t: at(20), v: 2 }]
+    const from = Date.parse(at(5))
+    expect(trimPointsSince(pts, from)).toBe(pts)
+  })
+
+  it('trimPointsSince returns a shorter array when points fall out', () => {
+    const pts = [{ t: at(1), v: 1 }, { t: at(20), v: 2 }]
+    const out = trimPointsSince(pts, Date.parse(at(10)))
+    expect(out).toEqual([{ t: at(20), v: 2 }])
+  })
+
+  it('mergeTrimPoints appends strictly-newer points without reordering', () => {
+    const existing = [{ t: at(1), v: 1 }, { t: at(2), v: 2 }]
+    const incoming = [{ t: at(3), v: 3 }]
+    expect(mergeTrimPoints(existing, incoming)).toEqual([
+      { t: at(1), v: 1 },
+      { t: at(2), v: 2 },
+      { t: at(3), v: 3 },
+    ])
+  })
+
+  it('mergeTrimPoints still merges out-of-order and duplicate timestamps', () => {
+    const existing = [{ t: at(1), v: 1 }, { t: at(3), v: 3 }]
+    const incoming = [{ t: at(2), v: 2 }, { t: at(3), v: 33 }]
+    expect(mergeTrimPoints(existing, incoming)).toEqual([
+      { t: at(1), v: 1 },
+      { t: at(2), v: 2 },
+      { t: at(3), v: 33 },
+    ])
+  })
+
+  it('mergeTrimPoints dedupes duplicates inside one batch', () => {
+    const out = mergeTrimPoints([], [{ t: at(1), v: 1 }, { t: at(1), v: 9 }])
+    expect(out).toEqual([{ t: at(1), v: 9 }])
+  })
+
+  it('tsMs caches and matches Date.parse', () => {
+    expect(tsMs(at(42))).toBe(Date.parse(at(42)))
+    expect(tsMs(at(42))).toBe(Date.parse(at(42)))
+    expect(Number.isNaN(tsMs('not-a-date'))).toBe(true)
   })
 })

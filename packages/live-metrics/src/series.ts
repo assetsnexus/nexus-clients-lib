@@ -42,6 +42,25 @@ export function baseMetricId(id: string): string {
   return parseSeriesKey(normalizeSeriesKey(id)).name
 }
 
+/**
+ * Bounded ISO→ms cache. Series timestamps repeat across metrics (one frame
+ * stamps many series), so `Date.parse` is called far less often than points
+ * are filtered. Unbounded growth is prevented by clearing at the cap.
+ */
+const TS_CACHE = new Map<string, number>()
+const TS_CACHE_MAX = 200_000
+
+export function tsMs(t: unknown): number {
+  if (typeof t === 'number') return t
+  if (typeof t !== 'string' || !t) return NaN
+  const hit = TS_CACHE.get(t)
+  if (hit !== undefined) return hit
+  const ms = Date.parse(t)
+  if (TS_CACHE.size >= TS_CACHE_MAX) TS_CACHE.clear()
+  TS_CACHE.set(t, ms)
+  return ms
+}
+
 export function trimPoints(points: SeriesPoint[], maxPoints = MAX_POINTS_PER_SERIES): SeriesPoint[] {
   if (!Array.isArray(points) || points.length <= maxPoints) return points
   return points.slice(points.length - maxPoints)
@@ -55,8 +74,14 @@ export function trimPointsSince(
 ): SeriesPoint[] {
   const list = Array.isArray(points) ? points : []
   if (!Number.isFinite(fromMs)) return trimPoints(list, maxPoints)
+  // Fast path: the oldest point is already inside the window, so nothing is
+  // dropped. Returning the same array keeps downstream identity checks cheap
+  // (the panel re-renders charts only when a series actually changed).
+  const first = list[0]
+  const firstMs = first ? tsMs(first.t) : NaN
+  if (Number.isFinite(firstMs) && firstMs >= fromMs) return trimPoints(list, maxPoints)
   const kept = list.filter((p) => {
-    const ms = Date.parse(p && p.t)
+    const ms = tsMs(p && p.t)
     return Number.isFinite(ms) && ms >= fromMs
   })
   return trimPoints(kept, maxPoints)
@@ -68,13 +93,53 @@ export function mergeTrimPoints(
   incoming: SeriesPoint[],
   maxPoints = MAX_POINTS_PER_SERIES,
 ): SeriesPoint[] {
-  const byT = new Map<string, SeriesPoint>()
-  for (const p of [...(existing || []), ...(incoming || [])]) {
-    if (!p || !p.t) continue
-    byT.set(p.t, p)
+  const ex = Array.isArray(existing) ? existing : []
+  const inc = Array.isArray(incoming) ? incoming : []
+  if (!inc.length) return trimPoints(ex, maxPoints)
+  if (!ex.length) {
+    const only = dedupeByT(inc)
+    only.sort((a, b) => tsMs(a.t) - tsMs(b.t))
+    return trimPoints(only, maxPoints)
   }
-  const merged = Array.from(byT.values()).sort((a, b) => Date.parse(a.t) - Date.parse(b.t))
+  // Fast path: every incoming point is strictly newer than the newest existing
+  // point, so the merge is an append. This is the steady-state live case and
+  // avoids rebuilding + sorting the whole series on every flush.
+  const lastMs = tsMs(ex[ex.length - 1].t)
+  const fresh = dedupeByT(inc)
+  let appendable = Number.isFinite(lastMs) && fresh.length > 0
+  if (appendable) {
+    for (const p of fresh) {
+      if (!(tsMs(p.t) > lastMs)) {
+        appendable = false
+        break
+      }
+    }
+  }
+  if (appendable) return trimPoints(ex.concat(fresh), maxPoints)
+
+  const byT = new Map<string, SeriesPoint>()
+  for (const p of ex) {
+    if (p && p.t) byT.set(p.t, p)
+  }
+  for (const p of inc) {
+    if (p && p.t) byT.set(p.t, p)
+  }
+  const merged = Array.from(byT.values()).sort((a, b) => tsMs(a.t) - tsMs(b.t))
   return trimPoints(merged, maxPoints)
+}
+
+/** Drop duplicate timestamps inside one batch, keeping the last value. */
+function dedupeByT(points: SeriesPoint[]): SeriesPoint[] {
+  if (points.length < 2) return points.slice()
+  const seen = new Set<string>()
+  const out: SeriesPoint[] = []
+  for (let i = points.length - 1; i >= 0; i -= 1) {
+    const p = points[i]
+    if (!p || !p.t || seen.has(p.t)) continue
+    seen.add(p.t)
+    out.push(p)
+  }
+  return out.reverse()
 }
 
 function unescapeLabel(raw: string): string {
