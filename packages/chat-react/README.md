@@ -31,6 +31,39 @@ root.render(
 
 Or pass `createOptions` instead of a pre-built `chat` instance.
 
+## Widget shell
+
+`NexusChatWidgetShell` wraps `NexusChatApp` in a floating/split shell for hosts
+without their own window manager. It is draggable and resizable in floating mode,
+docks as a split pane, and persists mode/layout in `localStorage`.
+
+```tsx
+import { NexusChatWidgetShell } from '@nexus/chat-react';
+import '@nexus/chat-react/style.css';
+
+<NexusChatWidgetShell
+  client={myCommandClient}
+  title="Nexus chat"
+  storageKey="acme-chat-v1"
+  defaultMode="floating"
+  grantUrl="/api/auth/nexus/start?prompt=consent"
+/>
+```
+
+Props: `title`, `storageKey`, `defaultMode` (`floating` | `split`),
+`defaultWidth` / `defaultHeight`, `minWidth` / `minHeight`, `maxWidthRatio` /
+`maxHeightRatio`, `splitRatio` (0.22–0.7), `onModeChange`; every other
+`NexusChatApp` prop is forwarded.
+
+## Missing permissions
+
+When the app grant refuses a command while the chat surface loads,
+`ChatState.permissionDenied` lists `{ command, message }`. `NexusChatApp` shows
+a banner and, when `grantUrl` is set, a **Grant in Nexus** link. The rest of the
+chat keeps working; one denied command does not abort the contact load. Point
+`grantUrl` at your app's OAuth start endpoint with `prompt=consent` so the user
+lands on the same consent screen they saw during login.
+
 ## CSS variables
 
 Theme tokens are applied on the root `.nexus-chat` element (see `themeToCssVars`):
