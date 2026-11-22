@@ -39,6 +39,21 @@ export type NexusChatAppProps = Record<string, unknown> & {
   /** Page tools for the open screen; swapped with the setPageTools controller method. */
   pageTools?: import('@nexus/chat-core').PageToolSource | null;
 };
+export type NexusChatWidgetMode = 'floating' | 'split';
+export type NexusChatWidgetShellProps = NexusChatAppProps & {
+  title?: string;
+  storageKey?: string;
+  defaultMode?: NexusChatWidgetMode;
+  defaultWidth?: number;
+  defaultHeight?: number;
+  minWidth?: number;
+  minHeight?: number;
+  maxWidthRatio?: number;
+  maxHeightRatio?: number;
+  splitRatio?: number;
+  onModeChange?: (mode: NexusChatWidgetMode) => void;
+};
+export declare const NexusChatWidgetShell: ComponentType<NexusChatWidgetShellProps>;
 export declare const ContactList: ComponentType<Record<string, unknown>>;
 export declare const ThreadView: ComponentType<Record<string, unknown>>;
 export declare const Composer: ComponentType<Record<string, unknown>>;

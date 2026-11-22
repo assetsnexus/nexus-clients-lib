@@ -2,6 +2,11 @@ import './styles.css';
 
 export { NexusChatApp } from './components/NexusChatApp.js';
 export type { NexusChatAppProps } from './components/NexusChatApp.js';
+export { NexusChatWidgetShell } from './components/NexusChatWidgetShell.js';
+export type {
+  NexusChatWidgetShellProps,
+  NexusChatWidgetMode,
+} from './components/NexusChatWidgetShell.js';
 export { ContactList } from './components/ContactList.js';
 export { CachedAvatarImage, isPictureCatalogAsset } from './components/CachedAvatarImage.js';
 export type { CachedAvatarImageProps } from './components/CachedAvatarImage.js';

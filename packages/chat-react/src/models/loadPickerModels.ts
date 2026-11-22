@@ -48,6 +48,16 @@ function rowsFrom(payload: Record<string, unknown>): Record<string, unknown>[] {
   return [];
 }
 
+/** True when the entitlements payload actually seeds at least one model. */
+function hasEntitlementRows(payload: Record<string, unknown>): boolean {
+  if (Array.isArray(payload.models) && payload.models.length) return true;
+  const bySource = payload.bySource;
+  if (bySource && typeof bySource === 'object') {
+    return Object.values(bySource).some((rows) => Array.isArray(rows) && rows.length > 0);
+  }
+  return false;
+}
+
 /**
  * Same three commands as portal `loadEntitledModelsForPicker`:
  * entitlements seed the picker; available + models.list enrich.
@@ -59,11 +69,22 @@ export async function loadPickerModels(
   opts?: { employeeId?: string | null },
 ): Promise<PickerModel[]> {
   const employeeId = typeof opts?.employeeId === 'string' ? opts.employeeId.trim() : '';
-  const [availableResult, entitlementsResult, catalogResult] = await Promise.all([
+  const [availableResult, catalogResult] = await Promise.all([
     client.send('anx.inference.models.available', {}),
-    client.send('anx.ai-agents.entitlements.list', employeeId ? { employeeId } : {}),
     client.send('anx.inference.models.list', { publishedOnly: false }),
   ]);
+  let entitlementsResult = await client.send(
+    'anx.ai-agents.entitlements.list',
+    employeeId ? { employeeId } : {},
+  );
+  if (employeeId) {
+    const payload = unwrap(entitlementsResult);
+    if (entitlementsFailed(entitlementsResult) || !hasEntitlementRows(payload)) {
+      // An app-bound agent can be owned by an app/org with no AI subscription.
+      // Fall back to the caller's own subscriptions so the picker is not empty.
+      entitlementsResult = await client.send('anx.ai-agents.entitlements.list', {});
+    }
+  }
   if (entitlementsFailed(entitlementsResult)) {
     throw new Error(entitlementsErrorMessage(entitlementsResult));
   }

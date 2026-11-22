@@ -410,11 +410,13 @@ describe('loadPickerModels', () => {
         throw new Error(command);
       },
     });
-    expect(sent).toEqual([
-      'anx.inference.models.available',
-      'anx.ai-agents.entitlements.list',
-      'anx.inference.models.list',
-    ]);
+    expect(sent.sort()).toEqual(
+      [
+        'anx.inference.models.available',
+        'anx.ai-agents.entitlements.list',
+        'anx.inference.models.list',
+      ].sort(),
+    );
     expect(models).toHaveLength(1);
     expect(models[0].externalModelId).toBe('anthropic/claude-sonnet-4');
   });
@@ -425,16 +427,34 @@ describe('loadPickerModels', () => {
       {
         send: async (command, payload) => {
           sent.push({ command, payload });
+          if (command === 'anx.ai-agents.entitlements.list') {
+            return {
+              ok: true,
+              data: {
+                models: [
+                  {
+                    id: 'private::sub::m1',
+                    source: 'private_byok',
+                    subscriptionId: 'sub',
+                    externalModelId: 'anthropic/claude-sonnet-4',
+                  },
+                ],
+              },
+            };
+          }
           return { ok: true, data: { models: [] } };
         },
       },
       { employeeId: 've-1' },
     );
-    expect(sent).toEqual([
-      { command: 'anx.inference.models.available', payload: {} },
-      { command: 'anx.ai-agents.entitlements.list', payload: { employeeId: 've-1' } },
-      { command: 'anx.inference.models.list', payload: { publishedOnly: false } },
-    ]);
+    expect(sent).toEqual(
+      expect.arrayContaining([
+        { command: 'anx.inference.models.available', payload: {} },
+        { command: 'anx.ai-agents.entitlements.list', payload: { employeeId: 've-1' } },
+        { command: 'anx.inference.models.list', payload: { publishedOnly: false } },
+      ]),
+    );
+    expect(sent).toHaveLength(3);
   });
 
   it('does not seed the picker from the catalog when entitlements.list fails', async () => {

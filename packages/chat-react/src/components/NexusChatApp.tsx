@@ -279,6 +279,8 @@ export type NexusChatAppProps = {
    * the host's persisted voice-modes settings. Defaults to `skip_current`.
    */
   voiceInterruptPolicy?: VoiceInterruptPolicy;
+  /** Portal page where the user can grant the app's missing permissions. */
+  grantUrl?: string;
 };
 
 function mapDataAccessInfo(info: unknown): DataAccessPromptModel | null {
@@ -364,6 +366,7 @@ export function NexusChatApp({
   permissionSummary = null,
   workingOnLedger,
   onChatReady,
+  grantUrl,
 }: NexusChatAppProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const onErrorRef = useRef(onError);
@@ -1977,6 +1980,21 @@ export function NexusChatApp({
           </>
         )}
       </div>
+
+      {state.permissionDenied?.length ? (
+        <div className="nexus-chat__permission-banner" role="status">
+          <span>
+            This app is missing{' '}
+            {state.permissionDenied.length === 1 ? 'a permission' : 'permissions'} for some chat
+            features.
+          </span>
+          {grantUrl ? (
+            <a href={grantUrl} target="_blank" rel="noopener">
+              Grant in Nexus
+            </a>
+          ) : null}
+        </div>
+      ) : null}
 
       {showAdmin ? (
         <AdminRoutes />

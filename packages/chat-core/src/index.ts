@@ -875,6 +875,11 @@ export type ChatState = {
    * (`INITIAL_COMPANION_STATE` until the first mood-carrying frame arrives).
    */
   companionState: CompanionState;
+  /**
+   * Commands the app grant refused while loading the chat surface. The host
+   * renders a grant banner; the rest of the chat keeps working.
+   */
+  permissionDenied?: Array<{ command: string; message: string }>;
 };
 type Listener = (state: ChatState) => void;
 
@@ -3521,13 +3526,26 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
       }
       if (!features.contacts) return;
 
+      // A host CommandClient may reject on a denied command (the portfolio BFF
+      // throws). Turn that into the same `{ ok: false }` shape so one missing
+      // grant does not abort the whole contact load.
+      const safeSend = async (command: string, payload: Record<string, unknown> = {}) => {
+        try {
+          return await opts.client.send(command, payload);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          const code = (error as { code?: string } | null)?.code;
+          return { ok: false as const, code: code || 'COMMAND_FAILED', message };
+        }
+      };
       const [humanResult, veResult, vePublicResult] = await Promise.all([
-        opts.client.send('anx.communicate.contacts.list', {}),
-        opts.client.send('anx.ai-agents.virtual-employees.list', {}),
-        opts.client.send('anx.ai-agents.virtual-employees.list-public', {}),
+        safeSend('anx.communicate.contacts.list', {}),
+        safeSend('anx.ai-agents.virtual-employees.list', {}),
+        safeSend('anx.ai-agents.virtual-employees.list-public', {}),
       ]);
-      const assetAgentsResult = opts.client.send('anx.communicate.contacts.asset-agents.list', {});
+      const assetAgentsResult = safeSend('anx.communicate.contacts.asset-agents.list', {});
 
+      const denied: Array<{ command: string; message: string }> = [];
       const handleFail = (result: unknown, command: string) => {
         if (result && typeof result === 'object' && 'ok' in result && (result as SendResult).ok === false) {
           const fail = result as Extract<SendResult, { ok: false }>;
@@ -3537,6 +3555,15 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
               command,
             });
           }
+          const message = String(fail.message || '');
+          if (
+            fail.code === 'APP_COMMAND_FORBIDDEN' ||
+            /not allowed for this OAuth2 app grant|APP_COMMAND_FORBIDDEN|APP_ACCESS_FORBIDDEN/i.test(
+              message,
+            )
+          ) {
+            denied.push({ command, message });
+          }
           return true;
         }
         return false;
@@ -3545,6 +3572,7 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
       handleFail(humanResult, 'anx.communicate.contacts.list');
       handleFail(veResult, 'anx.ai-agents.virtual-employees.list');
       handleFail(vePublicResult, 'anx.ai-agents.virtual-employees.list-public');
+      if (denied.length) store.setState({ permissionDenied: [...denied] });
 
       const humanData = unwrapData(humanResult);
       const veData = unwrapData(veResult);
@@ -3604,7 +3632,9 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
 
       void assetAgentsResult
         .then((resolvedAssets) => {
+          const before = denied.length;
           handleFail(resolvedAssets, 'anx.communicate.contacts.asset-agents.list');
+          if (denied.length !== before) store.setState({ permissionDenied: [...denied] });
           const assetAgentsData = unwrapData(resolvedAssets);
           const assetAgentRows: unknown[] = Array.isArray(assetAgentsData.contacts)
             ? (assetAgentsData.contacts as unknown[])
