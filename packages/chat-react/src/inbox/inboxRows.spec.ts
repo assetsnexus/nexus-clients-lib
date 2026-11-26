@@ -16,6 +16,7 @@ import {
   nestedSubagentsFor,
   ownerContactIdForRow,
   partitionSubagentRows,
+  rowOwnerMark,
   sortInboxRows,
   SINGLE_IDENTITY_KEY,
   unwrapList,
@@ -442,6 +443,28 @@ describe('inbox rows', () => {
       expect(
         [selene].filter((r) => r.agentId === 've-someone-elses-private-agent'),
       ).toHaveLength(0);
+    });
+
+    it('uses server owner attribution even when only one identity is signed in', () => {
+      const raw = {
+        conversationId: 'c-selene',
+        agentId: 've-selene',
+        ownerAttribution: { kind: 'user', label: 'Alex', avatarUrl: 'me.png' },
+      };
+      const row = conversationToRow(raw, { key: 'personal', label: 'Alex', logo: null, orgId: null });
+      expect(row?.ownerAttribution).toEqual({ kind: 'user', label: 'Alex', avatarUrl: 'me.png' });
+      expect(rowOwnerMark(row!, false)).toBe('me.png');
+      const globalRow = conversationToRow(
+        { conversationId: 'c-veyla', ownerAttribution: { kind: 'none', label: null, avatarUrl: null } },
+        { key: 'personal', label: 'Alex', logo: 'session.png', orgId: null },
+      );
+      expect(rowOwnerMark(globalRow!, true)).toBeNull();
+      const legacy = conversationToRow(
+        { conversationId: 'c-old' },
+        { key: 'org', label: 'Acme', logo: 'logo.png', orgId: 'org-1' },
+      );
+      expect(rowOwnerMark(legacy!, true)).toBe('logo.png');
+      expect(rowOwnerMark(legacy!, false)).toBeNull();
     });
 
     it('picks the org logo for a business identity, the avatar for a private one', () => {

@@ -9,6 +9,7 @@ import {
   identityNeedsSignIn,
   identityStatusOf,
   isSubagentRow,
+  rowOwnerMark,
   latestInboxPerContact,
   matchesKindFilter,
   nestedSubagentsFor,
@@ -425,10 +426,10 @@ export function ConversationInbox(props: ConversationInboxProps) {
               onContextMenu={(event) => openMenu(row, event)}
             >
               <span className="nexus-chat__session-stack">
-                {showOwner && row.identityLogo ? (
+                {rowOwnerMark(row, showOwner) ? (
                   <CachedAvatarImage
-                    src={row.identityLogo}
-                    alt=""
+                    src={rowOwnerMark(row, showOwner) || ''}
+                    alt={row.ownerAttribution?.label || ''}
                     className="nexus-chat__session-owner"
                     fallback=""
                   />
