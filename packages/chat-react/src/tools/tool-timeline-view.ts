@@ -1,4 +1,4 @@
-import { selectPromotedCheckBackRun } from '@nexus/chat-core';
+import { partitionTimelineRuns, selectPromotedCheckBackRun } from '@nexus/chat-core';
 
 /** How many live tool rows stay on screen before older ones are only a count. */
 export const TOOL_TIMELINE_COMPACT_VISIBLE = 3;
@@ -15,7 +15,7 @@ export function formatToolsSummary(total: number, errors: number): string {
 
 export type ToolTimelineItem<T> = { run: T; fadeLevel: number };
 
-export type ToolTimelineMode = 'empty' | 'summary' | 'compact' | 'full';
+export type ToolTimelineMode = 'empty' | 'summary' | 'working' | 'full';
 
 function pickPromotedCheckBack<
   T extends { status?: string; tool?: string; result?: unknown },
@@ -28,12 +28,10 @@ function pickPromotedCheckBack<
 
 /**
  * Same rules as the portal timeline.
- * A finished turn is one summary until expanded.
- * A live turn keeps the newest three, fading the older of those, until expanded.
- *
- * `promotedCheckBack` is the still-waiting `schedule_check_back` run that must be
- * rendered below the summary row even when collapsed, so its countdown is never
- * hidden behind "N tools called" (the agent is waiting; the user must see it).
+ * A collapsed turn is one headline. Questions, approvals, navigation, files and a
+ * waiting check-back stay in `items`. Plain calls appear only after expand.
+ * While the turn is live the headline is "Working on: …" and plain rows are not
+ * mounted, so a stream of tool calls does not reflow the thread.
  */
 export function toolTimelinePresentation<
   T extends { status?: string; tool?: string; result?: unknown },
@@ -54,7 +52,7 @@ export function toolTimelinePresentation<
   const summary = formatToolsSummary(runs.length, errorCount);
   if (!runs.length) {
     return {
-      mode: 'empty',
+      mode: 'empty' as const,
       items: [],
       hiddenCount: 0,
       errorCount,
@@ -62,36 +60,24 @@ export function toolTimelinePresentation<
       promotedCheckBack: null,
     };
   }
-  const liveCompact =
-    input.streaming && !input.expanded && runs.length > TOOL_TIMELINE_COMPACT_VISIBLE;
-  if (!input.streaming && !input.expanded) {
+  const { pinned, plain } = partitionTimelineRuns(runs);
+  if (!input.expanded) {
+    const live = input.streaming;
+    const current = [...runs].reverse().find((run) => run.status === 'running') ?? runs[runs.length - 1];
+    const currentName = (current && 'tool' in current && current.tool) || 'a tool';
     return {
-      mode: 'summary',
-      items: [],
-      hiddenCount: runs.length,
+      mode: live ? ('working' as const) : ('summary' as const),
+      items: pinned.map((run) => ({ run, fadeLevel: 0 })),
+      hiddenCount: plain.length,
       errorCount,
-      summary,
-      promotedCheckBack: pickPromotedCheckBack(runs),
+      summary: live ? `Working on: ${String(currentName)} · ${summary}` : summary,
+      promotedCheckBack: live ? null : pickPromotedCheckBack(runs),
     };
   }
-  if (!liveCompact) {
-    return {
-      mode: 'full',
-      items: runs.map((run) => ({ run, fadeLevel: 0 })),
-      hiddenCount: 0,
-      errorCount,
-      summary,
-      promotedCheckBack: null,
-    };
-  }
-  const slice = runs.slice(-TOOL_TIMELINE_COMPACT_VISIBLE);
   return {
-    mode: 'compact',
-    items: slice.map((run, index) => ({
-      run,
-      fadeLevel: slice.length - 1 - index,
-    })),
-    hiddenCount: runs.length - slice.length,
+    mode: 'full',
+    items: runs.map((run) => ({ run, fadeLevel: 0 })),
+    hiddenCount: 0,
     errorCount,
     summary,
     promotedCheckBack: null,

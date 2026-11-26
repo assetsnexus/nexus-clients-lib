@@ -698,6 +698,8 @@ export {
   localClientToolIndexFingerprint,
   resolveClientToolEntry,
 } from './tools/index.js';
+export { classifyToolRun, isNavigationTool, partitionTimelineRuns } from './tools/timeline-lanes.js';
+export type { ToolTimelineLane } from './tools/timeline-lanes.js';
 export type {
   ScheduleCheckBackResult,
   PresentFileItem,

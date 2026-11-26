@@ -16,19 +16,29 @@ describe('tool timeline presentation', () => {
     expect(formatToolsSummary(1, 0)).toBe('1 tool called');
   });
 
-  it('fades the older live rows and keeps the newest at full strength', () => {
+  it('keeps a live turn to one headline and does not mount plain rows', () => {
     const view = toolTimelinePresentation({
-      runs: [run('a'), run('b'), run('c'), run('d'), run('e')],
+      runs: [run('a'), run('b'), run('c'), run('d'), run('e', 'running')],
       streaming: true,
       expanded: false,
     });
-    expect(view.mode).toBe('compact');
-    expect(view.hiddenCount).toBe(2);
-    expect(view.items.map((item) => [item.run.id, item.fadeLevel])).toEqual([
-      ['c', 2],
-      ['d', 1],
-      ['e', 0],
-    ]);
+    expect(view.mode).toBe('working');
+    expect(view.hiddenCount).toBe(5);
+    expect(view.items).toEqual([]);
+    expect(view.summary).toContain('Working on:');
+    expect(view.summary).toContain('5 tools called');
+  });
+
+  it('keeps a question visible after the turn ends', () => {
+    const question = { id: 'q', status: 'success', tool: 'ask_user_choice' };
+    const view = toolTimelinePresentation({
+      runs: [run('a'), question],
+      streaming: false,
+      expanded: false,
+    });
+    expect(view.mode).toBe('summary');
+    expect(view.items.map((item) => item.run.id)).toEqual(['q']);
+    expect(view.hiddenCount).toBe(1);
   });
 
   it('shows every row after expand, including while the turn is still running', () => {

@@ -5,7 +5,7 @@ import {
   isScheduleCheckBackTool,
   parseScheduleCheckBackResult,
   parseUserChoiceOptions,
-  selectPromotedCheckBackRun,
+  partitionTimelineRuns,
   type ChatToolRun,
 } from '@nexus/chat-core';
 import AskUserChoiceToolWidget from './AskUserChoiceToolWidget';
@@ -23,8 +23,6 @@ import {
 } from './shared';
 
 type StreamEv = { type: string; data?: Record<string, unknown> };
-
-const COMPACT_VISIBLE = 3;
 
 function subAgentEventsForCall(
   toolEvents: StreamEv[] | undefined,
@@ -99,42 +97,25 @@ export const ToolCallTimeline = defineComponent({
     errorCount(): number {
       return this.normalized.filter((r) => isErrorStatus(r.status)).length;
     },
-    /** Live strip: last 3 with fade, unless the user expanded mid-stream. */
-    useLiveCompact(): boolean {
-      return !!this.streaming && !this.expandedAll && this.normalized.length > COMPACT_VISIBLE;
+    lanes(): { pinned: ChatToolRun[]; plain: ChatToolRun[] } {
+      return partitionTimelineRuns(this.normalized);
     },
-    /** Finished turn: one summary row until the user expands. */
-    useFinishedSummary(): boolean {
-      return !this.streaming && !this.expandedAll && this.normalized.length > 0;
+    /** Collapsed: plain calls are one line. Widgets stay in `pinned`. */
+    collapsed(): boolean {
+      return !this.expandedAll;
     },
     visibleRuns(): Array<{ run: ChatToolRun; fadeLevel: number }> {
-      const all = this.normalized;
-      if (this.useFinishedSummary) return [];
-      if (!this.useLiveCompact) {
-        return all.map((run) => ({ run, fadeLevel: 0 }));
-      }
-      const slice = all.slice(-COMPACT_VISIBLE);
-      // Oldest of the three is most faded; newest (current) is full opacity.
-      return slice.map((run, i) => ({
-        run,
-        fadeLevel: slice.length - 1 - i,
-      }));
-    },
-    hiddenCount(): number {
-      if (!this.useLiveCompact) return 0;
-      return Math.max(0, this.normalized.length - COMPACT_VISIBLE);
+      if (this.collapsed) return [];
+      return this.normalized.map((run) => ({ run, fadeLevel: 0 }));
     },
     summaryLabel(): string {
       return formatToolsSummary(this.normalized.length, this.errorCount);
     },
-    /**
-     * A still-waiting `schedule_check_back` must never hide behind the collapsed
-     * summary — promote it below the summary row so the countdown stays visible
-     * (the user otherwise has to expand the tools to notice the agent is waiting).
-     */
-    promotedCheckBackRun(): ChatToolRun | null {
-      if (!this.useFinishedSummary) return null;
-      return selectPromotedCheckBackRun(this.normalized);
+    headline(): string {
+      if (!this.streaming) return this.summaryLabel;
+      const running = [...this.normalized].reverse().find((run) => run.status === 'running' || !run.status);
+      const name = running?.label || running?.tool || 'a tool';
+      return `Working on: ${name} · ${this.summaryLabel}`;
     },
   },
   methods: {
@@ -182,7 +163,7 @@ export const ToolCallTimeline = defineComponent({
           props: {
             question: this.openQuestion,
             options,
-            disabled: this.streaming || run.status === 'running',
+            disabled: run.status === 'running',
             active: this.choiceActive,
           },
           on: {
@@ -259,39 +240,40 @@ export const ToolCallTimeline = defineComponent({
   render(_h: any) {
     if (!this.normalized.length) return null;
 
-    if (this.useFinishedSummary) {
+    const pinned = this.lanes.pinned.map((run: ChatToolRun) =>
+      h('div', { key: run.id, class: 'nexus-tool-timeline__promoted' }, [this.renderRun(h, run)]),
+    );
+
+    if (this.collapsed) {
+      const showHeadline = this.lanes.plain.length > 0 || !!this.streaming;
       return h(
         'div',
         { class: ['anx-tool-call-timeline', 'nexus-tool-timeline', 'nexus-tool-timeline--summary'] },
         [
-          h(
-            'button',
-            {
-              class: [
-                'nexus-tool-timeline__summary',
-                this.errorCount > 0 ? 'nexus-tool-timeline__summary--errors' : '',
-              ],
-              attrs: {
-                type: 'button',
-                title: 'Show tool calls',
-                'aria-expanded': 'false',
-              },
-              on: { click: () => { this.expandedAll = true; } },
-            },
-            [
-              h('span', { class: 'nexus-tool-timeline__summary-label' }, this.summaryLabel),
-              h('span', { class: 'nexus-tool-run__chev', attrs: { 'aria-hidden': 'true' } }, '▸'),
-            ],
-          ),
-          ...(this.promotedCheckBackRun
+          ...(showHeadline
             ? [
                 h(
-                  'div',
-                  { class: 'nexus-tool-timeline__promoted' },
-                  [this.renderRun(h, this.promotedCheckBackRun)],
+                  'button',
+                  {
+                    class: [
+                      'nexus-tool-timeline__summary',
+                      this.errorCount > 0 ? 'nexus-tool-timeline__summary--errors' : '',
+                    ],
+                    attrs: {
+                      type: 'button',
+                      title: 'Show tool calls',
+                      'aria-expanded': 'false',
+                    },
+                    on: { click: () => { this.expandedAll = true; } },
+                  },
+                  [
+                    h('span', { class: 'nexus-tool-timeline__summary-label' }, this.headline),
+                    h('span', { class: 'nexus-tool-run__chev', attrs: { 'aria-hidden': 'true' } }, '▸'),
+                  ],
                 ),
               ]
             : []),
+          ...pinned,
         ],
       );
     }
@@ -322,54 +304,21 @@ export const ToolCallTimeline = defineComponent({
       );
     });
 
-    const controls: unknown[] = [];
-    if (this.useLiveCompact && this.hiddenCount > 0) {
-      controls.push(
-        h(
-          'button',
-          {
-            class: 'nexus-tool-timeline__expand',
-            attrs: { type: 'button' },
-            on: { click: () => { this.expandedAll = true; } },
-          },
-          `Show all ${this.normalized.length} tools`,
-        ),
-      );
-    } else if (this.streaming && this.expandedAll && this.normalized.length > COMPACT_VISIBLE) {
-      controls.push(
-        h(
-          'button',
-          {
-            class: 'nexus-tool-timeline__expand',
-            attrs: { type: 'button' },
-            on: { click: () => { this.expandedAll = false; } },
-          },
-          'Show compact',
-        ),
-      );
-    } else if (!this.streaming && this.expandedAll) {
-      controls.unshift(
-        h(
-          'button',
-          {
-            class: 'nexus-tool-timeline__expand',
-            attrs: { type: 'button', 'aria-expanded': 'true' },
-            on: { click: () => { this.expandedAll = false; } },
-          },
-          this.summaryLabel,
-        ),
-      );
-    }
+    const controls: unknown[] = [
+      h(
+        'button',
+        {
+          class: 'nexus-tool-timeline__expand',
+          attrs: { type: 'button', 'aria-expanded': 'true' },
+          on: { click: () => { this.expandedAll = false; } },
+        },
+        this.headline,
+      ),
+    ];
 
     return h(
       'div',
-      {
-        class: [
-          'anx-tool-call-timeline',
-          'nexus-tool-timeline',
-          this.useLiveCompact ? 'nexus-tool-timeline--compact' : '',
-        ],
-      },
+      { class: ['anx-tool-call-timeline', 'nexus-tool-timeline'] },
       [...controls, ...items],
     );
   },
