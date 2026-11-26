@@ -5,6 +5,7 @@ import {
   type PendingApprovalCard,
   type PendingClientToolCard,
   type PendingModeSwitchCard,
+  type PendingOrgContextCard,
   type PendingPauseCard,
 } from '@nexus/chat-core';
 
@@ -54,6 +55,18 @@ export function PendingPauseCardView({
           void run(() => chat.resolveApproval({ callId: card.callId, approved: true, switchToMode: 'agent' }))
         }
         onDeny={() => void run(() => chat.resolveApproval({ callId: card.callId, approved: false }))}
+      />
+    );
+  }
+
+  if (card.kind === 'org_context') {
+    return (
+      <OrgContextCardBody
+        card={card}
+        busy={busy}
+        error={error}
+        onAllow={() => void run(() => chat.resolveOrgContext({ callId: card.callId, decision: 'allow_thread' }))}
+        onDeny={() => void run(() => chat.resolveOrgContext({ callId: card.callId, decision: 'deny' }))}
       />
     );
   }
@@ -156,6 +169,41 @@ function ModeSwitchCardBody({
         </button>
         <button type="button" className="nexus-chat__btn" disabled={busy} onClick={onDecline}>
           Stay in {modeLabel(card.from)}
+        </button>
+      </div>
+      {error ? <div className="nexus-chat__error">{error}</div> : null}
+    </div>
+  );
+}
+
+function OrgContextCardBody({
+  card,
+  busy,
+  error,
+  onAllow,
+  onDeny,
+}: {
+  card: PendingOrgContextCard;
+  busy: boolean;
+  error: string | null;
+  onAllow: () => void;
+  onDeny: () => void;
+}) {
+  return (
+    <div className="nexus-chat__grant-card" role="region" aria-label="Organisation consent">
+      <strong>Use this organisation in this chat?</strong>
+      <div className="nexus-chat__muted">
+        {card.agentName ? `${card.agentName} would use ` : ''}
+        {card.orgName || 'this linked organisation'} here.
+      </div>
+      {card.reason ? <p className="nexus-chat__muted">{card.reason}</p> : null}
+      <p className="nexus-chat__muted">Only this chat is affected. Access still follows your org permissions.</p>
+      <div className="nexus-chat__grant-actions">
+        <button type="button" className="nexus-chat__btn nexus-chat__btn--primary" disabled={busy} onClick={onAllow}>
+          Use in this chat
+        </button>
+        <button type="button" className="nexus-chat__btn" disabled={busy} onClick={onDeny}>
+          Not now
         </button>
       </div>
       {error ? <div className="nexus-chat__error">{error}</div> : null}

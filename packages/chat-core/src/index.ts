@@ -715,6 +715,7 @@ export type {
   PendingApprovalCard,
   PendingModeSwitchCard,
   PendingClientToolCard,
+  PendingOrgContextCard,
   UserChoiceQuestion,
   UserChoiceQuestionOption,
   UserChoiceQuestionTarget,
@@ -843,7 +844,7 @@ export type ChatState = {
   /** Pending client_tool_request callId (page tools); keep WS open until resume. */
   pausedCallId?: string | null;
   /** Which rail the paused turn is on (`client_tool` | `approval` | `mode_switch`). */
-  pendingPauseKind?: 'client_tool' | 'approval' | 'mode_switch' | null;
+  pendingPauseKind?: 'client_tool' | 'approval' | 'mode_switch' | 'org_context' | null;
   /** Typed card the paused turn renders; `null` when nothing is paused. */
   pendingPause?: PendingPauseCard | null;
   selectedAgentId: string | null;
@@ -2024,6 +2025,17 @@ export type NexusChat = {
     to?: 'agent' | 'plan' | 'ask';
     conversationId?: string;
   }) => Promise<{ ok: boolean; message?: string; code?: string }>;
+  /**
+   * Resume an `org_context` pause. Only `decision: 'allow_thread'` is consent,
+   * and it applies to this conversation only; `deny` resumes the call as a
+   * typed refusal. The server takes the org id from its stored pause, so a host
+   * can never consent to an org the agent did not ask about.
+   */
+  resolveOrgContext: (opts: {
+    callId: string;
+    decision: 'allow_thread' | 'deny';
+    conversationId?: string;
+  }) => Promise<{ ok: boolean; message?: string; code?: string }>;
   /** Answer the open `ask_user_choice` question (structured, validated server-side). */
   answerQuestion: (opts: {
     questionId: string;
@@ -2559,6 +2571,11 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
     conversationId: string | null;
     requiresApproval: boolean;
     action: 'request' | 'bind';
+    /** `org_context` only: names for the consent card (never org content). */
+    orgId?: string | null;
+    orgName?: string | null;
+    agentName?: string | null;
+    reason?: string | null;
   }) => {
     const resolvedArguments =
       req.kind === 'client_tool'
@@ -2574,7 +2591,9 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
         ? 'approval_request'
         : req.kind === 'mode_switch'
           ? 'mode_switch_request'
-          : 'client_tool_request',
+          : req.kind === 'org_context'
+            ? 'org_context_request'
+            : 'client_tool_request',
       {
         callId: req.callId,
         name: req.name,
@@ -2584,6 +2603,14 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
               access: clientToolAccessOf(toolRegistry.get(req.name)?.descriptor),
               requiresApproval: req.requiresApproval,
               action: req.action,
+            }
+          : {}),
+        ...(req.kind === 'org_context'
+          ? {
+              orgId: req.orgId ?? null,
+              orgName: req.orgName ?? null,
+              agentName: req.agentName ?? null,
+              reason: req.reason ?? null,
             }
           : {}),
       },
@@ -3136,7 +3163,8 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
       if (
         parsed.type === 'client_tool_request' ||
         parsed.type === 'approval_request' ||
-        parsed.type === 'mode_switch_request'
+        parsed.type === 'mode_switch_request' ||
+        parsed.type === 'org_context_request'
       ) {
         const data = (parsed.data || {}) as Record<string, unknown>;
         const callId = String(data.callId || '');
@@ -3146,7 +3174,11 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
           void Promise.resolve(
             handlePendingPause({
               kind: normalizePendingPauseKind(
-                parsed.type === 'client_tool_request' ? data.kind : parsed.type.replace('_request', ''),
+                parsed.type === 'client_tool_request'
+                  ? data.kind
+                  : parsed.type === 'org_context_request'
+                    ? 'org_context'
+                    : parsed.type.replace('_request', ''),
               ),
               callId,
               name,
@@ -3157,6 +3189,10 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
               conversationId: store.getState().conversationId || null,
               requiresApproval: data.requiresApproval === true,
               action: data.action === 'bind' ? 'bind' : 'request',
+              orgId: typeof data.orgId === 'string' ? data.orgId : null,
+              orgName: typeof data.orgName === 'string' ? data.orgName : null,
+              agentName: typeof data.agentName === 'string' ? data.agentName : null,
+              reason: typeof data.reason === 'string' ? data.reason : null,
             }),
           ).catch((err) => {
             log('pending_pause_failed', { message: String(err), callId, type: parsed.type });
@@ -5750,7 +5786,8 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
               if (
                 parsed.type === 'client_tool_request' ||
                 parsed.type === 'approval_request' ||
-                parsed.type === 'mode_switch_request'
+                parsed.type === 'mode_switch_request' ||
+                parsed.type === 'org_context_request'
               ) {
                 const data = (parsed.data || {}) as Record<string, unknown>;
                 const nextCallId = String(data.callId || '');
@@ -5762,7 +5799,9 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
                       kind: normalizePendingPauseKind(
                         parsed.type === 'client_tool_request'
                           ? data.kind
-                          : parsed.type.replace('_request', ''),
+                          : parsed.type === 'org_context_request'
+                            ? 'org_context'
+                            : parsed.type.replace('_request', ''),
                       ),
                       callId: nextCallId,
                       name,
@@ -5773,6 +5812,10 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
                       conversationId,
                       requiresApproval: data.requiresApproval === true,
                       action: data.action === 'bind' ? 'bind' : 'request',
+                      orgId: typeof data.orgId === 'string' ? data.orgId : null,
+                      orgName: typeof data.orgName === 'string' ? data.orgName : null,
+                      agentName: typeof data.agentName === 'string' ? data.agentName : null,
+                      reason: typeof data.reason === 'string' ? data.reason : null,
                     }),
                   ).catch((err) => opts.hooks?.onError?.(err));
                 }
@@ -6052,6 +6095,14 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
           ...(switchOpts.to ? { to: switchOpts.to } : {}),
         },
         conversationId: switchOpts.conversationId,
+      });
+    },
+    resolveOrgContext(orgOpts) {
+      const decision = orgOpts.decision === 'allow_thread' ? 'allow_thread' : 'deny';
+      return controller.resumeClientTool({
+        callId: orgOpts.callId,
+        result: { decision, approved: decision === 'allow_thread' },
+        conversationId: orgOpts.conversationId,
       });
     },
     answerQuestion(questionOpts) {

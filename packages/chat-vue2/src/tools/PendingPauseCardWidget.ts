@@ -22,6 +22,7 @@ export const PendingPauseCardWidget = defineComponent({
       const c = this.c;
       if (c.kind === 'approval') return 'Approval needed';
       if (c.kind === 'mode_switch') return 'Switch mode?';
+      if (c.kind === 'org_context') return 'Use this organisation in this chat?';
       return 'Client tool needs approval';
     },
     subtitle(): string {
@@ -32,11 +33,17 @@ export const PendingPauseCardWidget = defineComponent({
           .join(' · ');
       }
       if (c.kind === 'mode_switch') return `${modeLabel(c.from)} → ${modeLabel(c.to)}${c.reason ? ` · ${c.reason}` : ''}`;
+      if (c.kind === 'org_context') {
+        const who = c.agentName ? `${c.agentName} would use ` : '';
+        const org = c.orgName || 'this linked organisation';
+        return `${who}${org} here. Only this chat is affected.`;
+      }
       return c.name;
     },
     primaryLabel(): string {
       const c = this.c;
       if (c.kind === 'mode_switch') return `Switch to ${modeLabel(c.to)}`;
+      if (c.kind === 'org_context') return 'Use in this chat';
       return 'Approve';
     },
   },
@@ -51,8 +58,12 @@ export const PendingPauseCardWidget = defineComponent({
     return h('div', { class: 'nexus-chat__grant-card nexus-pending-pause' }, [
       h('strong', {}, this.title),
       h('div', { class: 'nexus-chat__muted' }, this.subtitle),
-      c.kind !== 'mode_switch'
-        ? h('pre', { class: 'nexus-chat__viewer-pre' }, JSON.stringify((c as any).preview ?? c.arguments ?? {}, null, 2))
+      c.kind === 'approval' || c.kind === 'client_tool'
+        ? h(
+            'pre',
+            { class: 'nexus-chat__viewer-pre' },
+            JSON.stringify((c as any).preview ?? (c as any).arguments ?? {}, null, 2),
+          )
         : null,
       h('div', { class: 'nexus-chat__grant-actions' }, [
         h(
@@ -60,7 +71,12 @@ export const PendingPauseCardWidget = defineComponent({
           {
             class: 'btn btn-sm btn-primary',
             attrs: { type: 'button', disabled: busy },
-            on: { click: () => this.resolve({ approved: true }) },
+            on: {
+              click: () =>
+                this.resolve(
+                  c.kind === 'org_context' ? { decision: 'allow_thread' } : { approved: true },
+                ),
+            },
           },
           this.primaryLabel,
         ),
@@ -80,9 +96,18 @@ export const PendingPauseCardWidget = defineComponent({
           {
             class: 'btn btn-sm btn-outline-secondary',
             attrs: { type: 'button', disabled: busy },
-            on: { click: () => this.resolve({ approved: false }) },
+            on: {
+              click: () =>
+                this.resolve(
+                  c.kind === 'org_context' ? { decision: 'deny' } : { approved: false },
+                ),
+            },
           },
-          c.kind === 'mode_switch' ? `Stay in ${modeLabel(c.from)}` : 'Decline',
+          c.kind === 'mode_switch'
+            ? `Stay in ${modeLabel(c.from)}`
+            : c.kind === 'org_context'
+              ? 'Not now'
+              : 'Decline',
         ),
       ]),
     ]);

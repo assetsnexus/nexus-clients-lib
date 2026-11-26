@@ -198,7 +198,7 @@ export type PanelState = {
   activeCall?: ChatVoiceCallSession | null;
   pausedCallId?: string | null;
   /** Which rail the paused turn is on. Defaults to `client_tool`. */
-  pendingPauseKind?: 'client_tool' | 'approval' | 'mode_switch' | null;
+  pendingPauseKind?: 'client_tool' | 'approval' | 'mode_switch' | 'org_context' | null;
   /** Typed card the paused turn renders (same discriminator as `pendingPauseKind`). */
   pendingPause?: import('./tools/pending-pause.js').PendingPauseCard | null;
 };
