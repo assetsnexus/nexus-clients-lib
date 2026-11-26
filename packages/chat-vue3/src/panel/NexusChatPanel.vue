@@ -2,6 +2,17 @@
   <div class="nexus-chat-panel" :class="{ collapsed: collapsed }">
     <div class="nexus-chat-panel__header">
       <div class="nexus-chat-panel__header-left">
+        <div class="nexus-chat-panel__avatar-stack" aria-hidden="true">
+          <img
+            v-if="resolvedOwnerAvatarUrl"
+            class="nexus-chat-panel__owner-logo"
+            :src="resolvedOwnerAvatarUrl"
+            alt=""
+          />
+          <div v-if="contactAvatarUrl" class="nexus-chat-panel__avatar">
+            <img :src="contactAvatarUrl" alt="" />
+          </div>
+        </div>
         <span class="nexus-chat-panel__title">{{ contactName }}</span>
         <span v-if="resolvedPanel.unreadCount" class="nexus-badge">{{ resolvedPanel.unreadCount }}</span>
       </div>
@@ -432,6 +443,7 @@ import {
   resolveConversationLabel,
   UNTITLED_CONVERSATION_LABEL,
   usageBarModel,
+  resolveOwnerAvatarUrl,
 } from '@nexus/chat-core';
 import { renderChatMarkdown } from '../markdown';
 import { ToolCallTimeline, toolTimelineProps, ensureToolWidgetStyles, SubAgentsStrip, PendingPauseCardWidget } from '../tools';
@@ -510,6 +522,10 @@ export default {
     autoSend: { type: Boolean, default: true },
     /** Session rows used to resolve parent conversation title in subagent chats. */
     sessions: { type: Array, default: () => [] },
+    /** Host fallback for the second image when the server sent no picture. */
+    ownerAvatarUrl: { type: String, default: '' },
+    /** Server ownerAttribution for the open conversation. */
+    ownerAttribution: { type: Object, default: null },
     viewerUserId: { type: String, default: null },
     autoVoice: { type: Boolean, default: false },
     commandClient: { type: Object, default: null },
@@ -630,6 +646,17 @@ export default {
     },
     contactRecord() {
       return this.resolvedContacts.find((x) => x.id === this.resolvedPanel.contactId) || null;
+    },
+    resolvedOwnerAvatarUrl() {
+      return resolveOwnerAvatarUrl({
+        ownerAttribution: this.ownerAttribution,
+        fallbackUrl: this.ownerAvatarUrl,
+      }) || '';
+    },
+    contactAvatarUrl() {
+      const contact = this.contactRecord;
+      const url = contact && typeof contact.avatarUrl === 'string' ? contact.avatarUrl.trim() : '';
+      return url;
     },
     contactName() {
       const room = (this.rooms || []).find(
@@ -993,6 +1020,34 @@ export default {
   align-items: center;
   padding: 8px 10px;
   border-bottom: 1px solid #e9ecef;
+}
+.nexus-chat-panel__avatar-stack {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.nexus-chat-panel__owner-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  margin-right: -11px;
+  background: #f4f3ef;
+}
+.nexus-chat-panel__avatar {
+  position: relative;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: 0 0 0 2px #fff;
+}
+.nexus-chat-panel__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .nexus-chat-panel__header-left,
 .nexus-chat-panel__header-actions {

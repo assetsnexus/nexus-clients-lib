@@ -112,7 +112,7 @@ import { ConversationInbox, type InboxRowAction, type NewConversationKind } from
 import { ContactPickerOverlay, type ContactPickerSelection } from '../inbox/ContactPickerOverlay.js';
 import { CreateRoomDialog, type CreateRoomSubmit } from '../inbox/CreateRoomDialog.js';
 import { startAgentThread, startDirectMessage, createGroupRoom, dmResumeIndex } from '../inbox/startConversation.js';
-import { filterInboxRowsForLockedAgent } from '../inbox/inboxRows.js';
+import { filterInboxRowsForLockedAgent, rowOwnerMark } from '../inbox/inboxRows.js';
 import { readAutoVoice, writeAutoVoice } from '../chrome/auto-voice.js';
 import type { VoiceInterruptPolicy } from '../chrome/voice-interrupt.js';
 import { applyTextScaleToElement, readTextScaleDelta, writeTextScaleDelta } from '../chrome/text-scale.js';
@@ -711,6 +711,14 @@ export function NexusChatApp({
       : null);
   const sheetContact = findChatContact(state.contacts, sheetContactId || '') || null;
   const conversationId = panel?.conversationId || state.conversationId;
+  const headerOwnerMark = useMemo(() => {
+    const openId = conversationId || '';
+    const row =
+      (openId && visibleInbox.find((item) => item.conversationId === openId)) ||
+      (activeInbox && (!openId || activeInbox.conversationId === openId) ? activeInbox : null);
+    if (!row?.ownerAttribution) return null;
+    return rowOwnerMark(row, false);
+  }, [activeInbox, conversationId, visibleInbox]);
   const historyState = state.history;
   const loadOlder = useCallback(() => {
     void chat.loadOlderHistory({ conversationId: conversationId || undefined });
@@ -1929,14 +1937,24 @@ export function NexusChatApp({
               </button>
             ) : null}
             <strong data-nexus-title="" style={{ flex: 1, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              {presentation.avatarUrl ? (
-                <CachedAvatarImage
-                  src={presentation.avatarUrl}
-                  alt=""
-                  className="nexus-chat__header-avatar"
-                  fallback={null}
-                />
-              ) : null}
+              <span className="nexus-chat__session-stack">
+                {headerOwnerMark ? (
+                  <CachedAvatarImage
+                    src={headerOwnerMark}
+                    alt=""
+                    className="nexus-chat__session-owner"
+                    fallback={null}
+                  />
+                ) : null}
+                {presentation.avatarUrl ? (
+                  <CachedAvatarImage
+                    src={presentation.avatarUrl}
+                    alt=""
+                    className="nexus-chat__header-avatar"
+                    fallback={null}
+                  />
+                ) : null}
+              </span>
               <span>{presentation.title}</span>
               {permissionCard && !permissionSummaryIsEmpty(permissionCard) ? (
                 <PermissionSummaryCard {...(permissionSummary || {})} compact />

@@ -3110,6 +3110,12 @@
   object-fit: cover;
 }
 
+.nexus-chat__header .nexus-chat__session-stack .nexus-chat__header-avatar {
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 0 0 2px var(--nx-chat-surface);
+}
+
 .nexus-chat__usage {
   display: flex;
   flex-wrap: wrap;

@@ -1,7 +1,10 @@
 import {
   UNTITLED_CONVERSATION_LABEL as CORE_UNTITLED_CONVERSATION_LABEL,
   conversationPartnerNameOf,
+  ownerMarkUrl,
+  parseOwnerAttribution,
   resolveConversationLabel,
+  type OwnerAttribution,
 } from '@nexus/chat-core';
 
 export type InboxKind = 'human' | 'agent' | 'group' | 'room';
@@ -28,7 +31,7 @@ export type InboxRow = {
   identityLabel: string;
   identityLogo: string | null;
   /** Server attribution for the second avatar. Absent on older list payloads. */
-  ownerAttribution: { kind: 'user' | 'org' | 'none'; label: string | null; avatarUrl: string | null } | null;
+  ownerAttribution: OwnerAttribution | null;
   /** Owning org id of the *agent* on the row (portal `agentScopeBadges`), not the listing identity. */
   orgId: string | null;
   /** Org id of the identity that listed the row (null = private identity). */
@@ -243,7 +246,7 @@ export function conversationToRow(
     identityKey: identity.key,
     identityLabel: identity.label,
     identityLogo: identity.logo,
-    ownerAttribution: ownerAttributionOf(raw),
+    ownerAttribution: parseOwnerAttribution(raw.ownerAttribution),
     orgId: textOf(raw, ['orgId', 'agentOrgId']) || null,
     identityOrgId: identity.orgId ?? null,
     conversationId,
@@ -450,30 +453,16 @@ export function latestInboxPerContact(
   });
 }
 
-function ownerAttributionOf(
-  raw: Record<string, unknown>,
-): InboxRow['ownerAttribution'] {
-  const value = raw.ownerAttribution;
-  if (!value || typeof value !== 'object') return null;
-  const row = value as { kind?: unknown; label?: unknown; avatarUrl?: unknown };
-  const kind = row.kind === 'user' || row.kind === 'org' || row.kind === 'none' ? row.kind : null;
-  if (!kind) return null;
-  return {
-    kind,
-    label: typeof row.label === 'string' ? row.label : null,
-    avatarUrl: typeof row.avatarUrl === 'string' && row.avatarUrl.trim() ? row.avatarUrl : null,
-  };
-}
-
 /** Second avatar: the server attribution when present, otherwise the listing identity. */
 export function rowOwnerMark(
   row: Pick<InboxRow, 'ownerAttribution' | 'identityLogo'>,
   showListingIdentity: boolean,
 ): string | null {
-  if (row.ownerAttribution) {
-    return row.ownerAttribution.kind === 'none' ? null : row.ownerAttribution.avatarUrl;
-  }
-  return showListingIdentity ? row.identityLogo : null;
+  return ownerMarkUrl({
+    ownerAttribution: row.ownerAttribution,
+    listingIdentityLogo: row.identityLogo,
+    showListingIdentity,
+  });
 }
 
 /** Identity logo shown on a row: the org logo for a business identity, the avatar for a private one. */

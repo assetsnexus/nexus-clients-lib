@@ -699,6 +699,8 @@ export {
   resolveClientToolEntry,
 } from './tools/index.js';
 export { classifyToolRun, isNavigationTool, partitionTimelineRuns } from './tools/timeline-lanes.js';
+export { ownerMarkUrl, parseOwnerAttribution, resolveOwnerAvatarUrl } from './inbox/owner-mark.js';
+export type { OwnerAttribution } from './inbox/owner-mark.js';
 export type { ToolTimelineLane } from './tools/timeline-lanes.js';
 export type {
   ScheduleCheckBackResult,

@@ -29,10 +29,10 @@
         >
           <div class="nexus-chat-panel__avatar-stack" aria-hidden="true">
             <img
-              v-if="ownerAvatarUrl"
-              :key="ownerAvatarUrl"
+              v-if="resolvedOwnerAvatarUrl"
+              :key="resolvedOwnerAvatarUrl"
               class="nexus-chat-panel__owner-logo"
-              :src="ownerAvatarUrl"
+              :src="resolvedOwnerAvatarUrl"
               alt=""
             />
             <div class="nexus-chat-panel__avatar">
@@ -760,6 +760,7 @@ import {
   resolveConversationLabel,
   UNTITLED_CONVERSATION_LABEL,
   usageBarModel,
+  resolveOwnerAvatarUrl,
 } from '@nexus/chat-core';
 import { renderChatMarkdown } from '../markdown';
 import { ToolCallTimeline, toolTimelineProps, ensureToolWidgetStyles, SubAgentsStrip, WorkingOnStrip, PermissionSummaryCard, PendingPauseCardWidget } from '../tools';
@@ -914,6 +915,11 @@ export default {
     headerTitle: { type: String, default: '' },
     /** Owner org logo or user avatar, drawn half behind the agent avatar. */
     ownerAvatarUrl: { type: String, default: '' },
+    /**
+     * Server `ownerAttribution` for the open conversation. When set, it decides
+     * the second image. `ownerAvatarUrl` is only the host fallback.
+     */
+    ownerAttribution: { type: Object, default: null },
     /** Authenticated viewer id — maps user turns to "You". */
     viewerUserId: { type: String, default: null },
     /** Auto-speak assistant replies (drives SpeakTurnWidget). */
@@ -966,6 +972,12 @@ export default {
   computed: {
     resolvedLabels() {
       return { ...DEFAULT_PANEL_LABELS, ...(this.labels || {}) };
+    },
+    resolvedOwnerAvatarUrl() {
+      return resolveOwnerAvatarUrl({
+        ownerAttribution: this.ownerAttribution,
+        fallbackUrl: this.ownerAvatarUrl,
+      }) || '';
     },
     listMode() {
       const requested = this.conversationList;
