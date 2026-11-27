@@ -1866,7 +1866,7 @@ export function NexusChatApp({
           ) : (
             <span />
           )}
-          <ContextCostMeters panel={panel} />
+          <ContextCostMeters panel={panel} chat={chat} />
         </div>
         {pastDrawer}
         <div className="nexus-chat__column-thread">
