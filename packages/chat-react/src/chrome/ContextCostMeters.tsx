@@ -9,16 +9,23 @@ import { UsageBars } from './UsageBars.js';
 export function ContextCostMeters({
   panel,
   chat,
+  conversationId,
 }: {
   panel: PanelState | null;
   /** Chat controller, so the dialog can compact the conversation (portal parity). */
   chat?: NexusChat | null;
+  /**
+   * The app's resolved active conversation. Preferred over `panel.conversationId`
+   * because the panel object can lag behind `state.conversationId` right after a
+   * thread opens, which would otherwise hide the Compact button.
+   */
+  conversationId?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const [compacting, setCompacting] = useState(false);
   const [compactError, setCompactError] = useState<string | null>(null);
   const usage = panel?.usage;
-  const convId = panel?.conversationId ?? null;
+  const convId = conversationId ?? panel?.conversationId ?? null;
   const canCompact = Boolean(convId && !panel?.roomId && chat?.compactConversation);
   const model = contextDonutModel({
     snapshot: usage?.contextSnapshot,
