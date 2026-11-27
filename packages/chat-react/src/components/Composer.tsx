@@ -8,7 +8,7 @@ import type {
   ReasoningEffortLevel,
   SpeechChunkingConfig,
 } from '@nexus/chat-core';
-import { isRetryableOutgoingFailure, latestUnsentUserTurnId, runSlashCommand } from '@nexus/chat-core';
+import { isRetryableOutgoingFailure, latestUnsentUserTurnId } from '@nexus/chat-core';
 import {
   connectLiveSttWebSocket,
   createLiveSttSession,
@@ -190,7 +190,6 @@ export function Composer({
   const [pendingFiles, setPendingFiles] = useState<IoDescriptor[]>([]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [slashNotice, setSlashNotice] = useState<string | null>(null);
   const [holdPhase, setHoldPhase] = useState<'idle' | 'recording' | 'cancel' | 'working'>('idle');
   const fileRef = useRef<HTMLInputElement>(null);
   const holdRef = useRef<HTMLButtonElement>(null);
@@ -250,28 +249,6 @@ export function Composer({
   const sendNow = useCallback(async (force = false) => {
     const body = text.trim();
     if (!body && !pendingFiles.length) return;
-    // A slash command runs an existing chat action instead of being sent to the
-    // agent. It goes through the same `NexusChat` method the UI button uses, so
-    // the server still enforces the command's normal RBAC/permission gating.
-    if (body.startsWith('/') && !pendingFiles.length) {
-      const outcome = await runSlashCommand(body, {
-        chat,
-        conversationId: conversationId || null,
-      });
-      if (outcome.handled) {
-        setText('');
-        setMentionQuery(null);
-        if (outcome.ok) {
-          setActionError(null);
-          setSlashNotice(outcome.message ?? null);
-        } else {
-          setSlashNotice(null);
-          setActionError(outcome.message ?? 'Command failed.');
-        }
-        return;
-      }
-    }
-    setSlashNotice(null);
     const mentions = parseMentions(body);
     const payloadText = mentions.cleanText || body;
     const park = (hold: 'streaming' | 'unreachable', lastError?: string, localTurnId?: string | null) => {
@@ -1019,11 +996,6 @@ export function Composer({
       </div>
       {actionError || callSnap.error ? (
         <div className="nexus-chat__error">{actionError || callSnap.error}</div>
-      ) : null}
-      {slashNotice ? (
-        <div className="nexus-chat__muted" role="status">
-          {slashNotice}
-        </div>
       ) : null}
       {fileInput}
     </div>

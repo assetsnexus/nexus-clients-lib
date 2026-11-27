@@ -6618,19 +6618,6 @@ export {
   usageBarModel,
 } from './usage-bar.js';
 export type { ContextUsageModel, UsageBarModel } from './usage-bar.js';
-export {
-  parseSlashCommand,
-  runSlashCommand,
-  registerSlashCommand,
-  getSlashCommand,
-  listSlashCommands,
-} from './slash-commands.js';
-export type {
-  SlashCommand,
-  SlashCommandChat,
-  SlashCommandContext,
-  SlashCommandOutcome,
-} from './slash-commands.js';
 export type {
   AccessDecision,
   AgentAccessTarget,
