@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { PanelState, ReasoningEffortLevel } from '@nexus/chat-core';
+import type { NexusChat, PanelState, ReasoningEffortLevel } from '@nexus/chat-core';
 import { usageBarModel } from '@nexus/chat-core';
 import { ModelPicker } from '../components/ModelPicker.js';
 import type { PickerModel } from '../models/picker-types.js';
@@ -24,6 +24,8 @@ export function UsageChrome({
   variant = 'bar',
   effectiveModel = null,
   modelsError = null,
+  chat = null,
+  conversationId = null,
 }: {
   panel: PanelState | null;
   models: PickerModel[];
@@ -41,9 +43,26 @@ export function UsageChrome({
   effectiveModel?: PickerModel | null;
   /** Catalog command failed. Shown instead of placeholder values. */
   modelsError?: string | null;
+  /** Chat controller, so the Context dialog can compact (portal parity). */
+  chat?: NexusChat | null;
+  /** App-resolved active conversation; preferred over `panel.conversationId`. */
+  conversationId?: string | null;
 }) {
   const [open, setOpen] = useState(false);
+  const [compacting, setCompacting] = useState(false);
+  const [compactError, setCompactError] = useState<string | null>(null);
   const usage = panel?.usage;
+  const convId = conversationId ?? panel?.conversationId ?? null;
+  const canCompact = Boolean(convId && !panel?.roomId && chat?.compactConversation);
+  const compact = () => {
+    if (!convId || !chat) return;
+    setCompacting(true);
+    setCompactError(null);
+    void chat
+      .compactConversation({ conversationId: convId })
+      .catch((e) => setCompactError(e instanceof Error ? e.message : 'Compact failed'))
+      .finally(() => setCompacting(false));
+  };
   const model = contextDonutModel({
     snapshot: usage?.contextSnapshot,
     tokensUsed: usage?.tokensUsed,
@@ -177,6 +196,19 @@ export function UsageChrome({
               <p className="nexus-chat__muted">{model.tokenLabel}</p>
             )}
             <UsageBars usage={usage} />
+            {canCompact ? (
+              <div className="nexus-chat__sheet-actions">
+                <button
+                  type="button"
+                  className="nexus-chat__btn nexus-chat__btn--primary"
+                  disabled={compacting}
+                  onClick={compact}
+                >
+                  {compacting ? 'Compacting…' : 'Compact'}
+                </button>
+              </div>
+            ) : null}
+            {compactError ? <p className="nexus-chat__error">{compactError}</p> : null}
           </div>
         </div>
       ) : null}

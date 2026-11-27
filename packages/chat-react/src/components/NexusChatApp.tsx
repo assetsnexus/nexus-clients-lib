@@ -2421,6 +2421,8 @@ export function NexusChatApp({
                 nexusLogin={nexusLogin}
                 effectiveModel={effectiveModel}
                 modelsError={catalogError}
+                chat={chat}
+                conversationId={conversationId}
               />
             ) : null}
             {showComposer ? elevationDock : null}
