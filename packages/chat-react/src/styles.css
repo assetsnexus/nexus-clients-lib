@@ -3209,6 +3209,22 @@
   overflow: auto;
 }
 
+/*
+ * The context popup and the config sheet reuse `.nexus-chat__sheet` for their
+ * chrome, but they are centered modals, not the mobile bottom sheet. Reset the
+ * bottom-sheet positioning (which otherwise pins them to the left edge) so they
+ * stay centered at every resolution — desktop, narrow windows, and the mobile app.
+ */
+.nexus-chat__sheet.nexus-chat__context-panel,
+.nexus-chat__sheet.nexus-chat__config-sheet {
+  position: relative;
+  inset: auto;
+  width: min(420px, calc(100% - 32px));
+  max-height: 85vh;
+  place-self: center;
+  border-radius: var(--nx-chat-radius);
+}
+
 .nexus-chat__sheet-handle {
   width: 36px;
   height: 4px;
