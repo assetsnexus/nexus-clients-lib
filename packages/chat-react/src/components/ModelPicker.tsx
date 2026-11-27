@@ -68,8 +68,11 @@ export function ModelPicker({ models, value, loading, disabled, onChange }: Mode
     const box = el.getBoundingClientRect();
     // Wide enough for the longest real model names (fixture: 38 chars after the
     // provider prefix is dropped) plus the IQ / hosting / price columns, capped
-    // so the dropdown never overflows the viewport horizontally.
-    const width = Math.min(560, Math.max(420, window.innerWidth - 16, Math.round(box.width + 220)));
+    // so the dropdown never overflows the viewport horizontally. The price
+    // column holds two In/Out chips, so the floor is wider than a single chip.
+    const viewport = Math.max(280, window.innerWidth - 16);
+    const desired = Math.max(480, Math.round(box.width + 300));
+    const width = Math.min(680, desired, viewport);
     let left = box.right - width;
     left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
     let top = box.bottom + 4;

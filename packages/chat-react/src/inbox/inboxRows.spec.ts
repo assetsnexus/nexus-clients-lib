@@ -29,6 +29,27 @@ describe('inbox rows', () => {
     expect(unwrapList({ responseObject: { conversations: [{ id: 'a' }] } }, ['conversations'])).toEqual([{ id: 'a' }]);
   });
 
+  it('carries the conversation last model / hosting / reasoning prefs', () => {
+    const row = conversationToRow(
+      {
+        conversationId: 'c1',
+        agentId: 'ag1',
+        lastModelId: 'static:deepseek/deepseek-v4.1-flash',
+        lastPreferredHostingType: 'public_cloud',
+        lastReasoningEffort: 'xhigh',
+      },
+      { key: 'k', label: 'P', logo: null },
+    )!;
+    expect(row.lastModelId).toBe('static:deepseek/deepseek-v4.1-flash');
+    expect(row.lastPreferredHostingType).toBe('public_cloud');
+    expect(row.lastReasoningEffort).toBe('xhigh');
+    // Absent on older list payloads → null, never a placeholder.
+    const bare = conversationToRow({ conversationId: 'c2' }, { key: 'k', label: 'P', logo: null })!;
+    expect(bare.lastModelId).toBeNull();
+    expect(bare.lastPreferredHostingType).toBeNull();
+    expect(bare.lastReasoningEffort).toBeNull();
+  });
+
   it('scopes row ids by identity and sorts by activity', () => {
     const older = conversationToRow(
       { id: 'c1', title: 'Ada', updatedAt: '2026-01-01T00:00:00.000Z', kind: 'human' },

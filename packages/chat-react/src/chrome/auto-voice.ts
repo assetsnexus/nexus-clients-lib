@@ -37,3 +37,19 @@ export function spokenTurnKey(turn: { id?: string | null; role?: string | null; 
   if (id) return id;
   return `${turn.role || 'assistant'}:${(turn.text || '').slice(0, 64)}`;
 }
+
+/**
+ * Stable content fingerprint for the "already spoken" guard.
+ *
+ * A history reload can hand back the same utterance under a fresh turn id, so
+ * an id-only guard would replay it. Hashing the text lets the guard survive id
+ * churn: the same reply is never spoken twice in a conversation.
+ */
+export function spokenContentKey(text: string): string {
+  const trimmed = text.trim();
+  let hash = 5381;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    hash = ((hash << 5) + hash + trimmed.charCodeAt(i)) | 0;
+  }
+  return `${trimmed.length}:${hash}`;
+}

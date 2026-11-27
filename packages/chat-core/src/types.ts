@@ -19,6 +19,17 @@ export type ChatFeatures = {
   encryptionModes: boolean;
   spendLimits: boolean;
   calls: boolean;
+  /**
+   * The voice surface (live call + transcript + avatar). `false` removes the
+   * voice layout entirely; a Nexus app that only wants text chat sets this off.
+   */
+  voice: boolean;
+  /** Text-to-speech (auto-voice toggle + manual Speak button). */
+  tts: boolean;
+  /** Speech-to-text (dictation / live STT). `dictation` remains the legacy alias. */
+  stt: boolean;
+  /** 3D companion avatar (VRM). `false` renders the transcript without a rig. */
+  companionVrm: boolean;
   adminPanels: boolean;
 };
 
@@ -40,6 +51,10 @@ export const DEFAULT_FEATURES: ChatFeatures = {
   encryptionModes: true,
   spendLimits: true,
   calls: true,
+  voice: true,
+  tts: true,
+  stt: true,
+  companionVrm: true,
   adminPanels: false,
 };
 

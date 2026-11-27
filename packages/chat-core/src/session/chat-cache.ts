@@ -94,6 +94,27 @@ export type CachedThreadSkeleton = {
   /** Whether older turns exist beyond `firstMessageId`. */
   hasMore: boolean;
   turns: CachedTurnSkeleton[];
+  /**
+   * Last measured context usage / prompt-cache snapshot. Persisted alongside the
+   * skeleton so a reload paints the context meter immediately instead of waiting
+   * for the next turn (same TTL/eviction rail as the rest of the cache).
+   */
+  usage?: CachedUsageSnapshot | null;
+};
+
+/**
+ * The subset of `ChatUsageSnapshot` worth caching: the context meter and cache
+ * hit rate. Kept structural (not imported) so this module stays dependency-free.
+ */
+export type CachedUsageSnapshot = {
+  tokensUsed?: number;
+  maxContextTokens?: number;
+  costCents?: number;
+  displayCostMinor?: number;
+  displayCurrency?: string | null;
+  billingMode?: string | null;
+  creditsChargedCents?: number;
+  contextSnapshot?: unknown;
 };
 
 export type ChatCacheKeyParts = {
@@ -327,6 +348,22 @@ export class ChatCacheStore {
     await this.set(threadKey(parts, skeleton.conversationId), JSON.stringify(skeleton));
   }
 
+  /**
+   * Update only the cached usage meter for a conversation, leaving the turns
+   * untouched. A no-op when no skeleton is cached yet (the next full persist
+   * will carry the usage). Keeps a new turn's context/cache reading fresh
+   * without re-serializing the whole transcript.
+   */
+  async putThreadUsage(
+    parts: ChatCacheKeyParts,
+    conversationId: string,
+    usage: CachedUsageSnapshot | null,
+  ): Promise<void> {
+    const existing = await this.getThreadSkeleton(parts, conversationId);
+    if (!existing) return;
+    await this.putThreadSkeleton(parts, { ...existing, usage });
+  }
+
   async invalidateConversation(parts: ChatCacheKeyParts, conversationId: string): Promise<void> {
     await this.delete(threadKey(parts, conversationId));
   }
@@ -356,7 +393,7 @@ export function buildThreadSkeleton(
     senderId?: string | null;
     senderName?: string | null;
   }>,
-  opts?: { hasMore?: boolean; cachedAt?: number },
+  opts?: { hasMore?: boolean; cachedAt?: number; usage?: CachedUsageSnapshot | null },
 ): CachedThreadSkeleton {
   const skeletons: CachedTurnSkeleton[] = turns.map((turn) => ({
     id: String(turn.id),
@@ -373,5 +410,6 @@ export function buildThreadSkeleton(
     firstMessageId: skeletons.length ? skeletons[0].id : null,
     hasMore: Boolean(opts?.hasMore),
     turns: skeletons,
+    usage: opts?.usage ?? null,
   };
 }

@@ -75,6 +75,12 @@ function buildConversationCreatePayload(contact: ContactRef, contactId?: string)
     : { agentId: agentId || fallbackId };
 }
 
+/** Last model used on a list row (`conversations.list` → `lastModelId`). */
+function readLastModelId(row: ConversationRow | null | undefined): string | null {
+  const value = row?.lastModelId;
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
 async function listConversationRows(
   client: CommandClientLike,
   opts?: {
@@ -266,7 +272,13 @@ export function createContactThreadApi(
     async openLatest(
       contact: ContactRef,
       opts?: { title?: string; createIfMissing?: boolean },
-    ): Promise<{ conversationId: string; created: boolean; messages?: unknown[] }> {
+    ): Promise<{
+      conversationId: string;
+      created: boolean;
+      messages?: unknown[];
+      /** Last model used on the resumed thread (inference `metadata.modelId`). */
+      lastModelId?: string | null;
+    }> {
       assertLockedContact(contact);
       const rows = await listConversationRows(client, {
         status: 'active',
@@ -277,7 +289,11 @@ export function createContactThreadApi(
       const forContact = rows.filter((row) => conversationBelongsToContact(row, contact.id, contact));
       const latest = pickLatestOpenConversation(forContact, contact.id, contact);
       if (latest) {
-        return { conversationId: conversationIdFromRow(latest), created: false };
+        return {
+          conversationId: conversationIdFromRow(latest),
+          created: false,
+          lastModelId: readLastModelId(latest),
+        };
       }
       if (opts?.createIfMissing === false) {
         return { conversationId: '', created: false };

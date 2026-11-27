@@ -189,4 +189,20 @@ describe('buildThreadSkeleton', () => {
     expect(skeleton.firstMessageId).toBeNull();
     expect(skeleton.turns).toEqual([]);
   });
+
+  it('carries the usage meter and updates it without touching turns', async () => {
+    const store = new ChatCacheStore({ adapter: new MemoryChatCacheAdapter() });
+    const skeleton = buildThreadSkeleton('c1', [{ id: 'm1', role: 'user', text: 'hi' }], {
+      usage: { tokensUsed: 1200, maxContextTokens: 100000, costCents: 3 },
+    });
+    await store.putThreadSkeleton({ scope: 'u1' }, skeleton);
+    const cached = await store.getThreadSkeleton({ scope: 'u1' }, 'c1');
+    expect(cached?.usage).toMatchObject({ tokensUsed: 1200, costCents: 3 });
+
+    await store.putThreadUsage({ scope: 'u1' }, 'c1', { tokensUsed: 2400, costCents: 6 });
+    const updated = await store.getThreadSkeleton({ scope: 'u1' }, 'c1');
+    expect(updated?.usage).toMatchObject({ tokensUsed: 2400, costCents: 6 });
+    // Turns are untouched by a usage-only update.
+    expect(updated?.turns.map((t) => t.id)).toEqual(['m1']);
+  });
 });

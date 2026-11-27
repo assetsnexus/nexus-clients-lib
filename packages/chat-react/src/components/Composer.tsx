@@ -6,6 +6,7 @@ import type {
   NexusChat,
   OutgoingSendQueue,
   ReasoningEffortLevel,
+  SpeechChunkingConfig,
 } from '@nexus/chat-core';
 import { isRetryableOutgoingFailure, latestUnsentUserTurnId } from '@nexus/chat-core';
 import {
@@ -28,6 +29,7 @@ import {
   type ComposerControls,
 } from './composerHost.js';
 import { useChatState } from '../hooks/useChatState.js';
+import type { SpeakFallback } from './VoiceLayout.js';
 import {
   cancelNativeRecognition,
   nativeSpeechBridgeAvailable,
@@ -52,8 +54,7 @@ import {
   IconStop,
 } from './icons.js';
 import { reasoningEffortLabel } from '../chrome/reasoning-slider.js';
-import { spokenTurnKey } from '../chrome/auto-voice.js';
-import { createAutoSpeakQueue, type AutoSpeakQueue } from '../chrome/auto-speak.js';
+import { useAutoSpeak } from '../hooks/useAutoSpeak.js';
 import type { VoiceInterruptPolicy } from '../chrome/voice-interrupt.js';
 
 /** Error text for the composer banner, preserving the failure copy when present. */
@@ -95,6 +96,20 @@ export type ComposerProps = {
   /** Auto-play new assistant replies with TTS. */
   autoVoice?: boolean;
   onToggleAutoVoice?: () => void;
+  /**
+   * Whether this composer owns the auto-speak rail. A host that also mounts a
+   * voice layout in the same window must pass `false` here so the same reply is
+   * not spoken twice. Defaults to true.
+   */
+  autoSpeak?: boolean;
+  /** Show the TTS controls (auto-voice toggle). `false` hides them entirely. */
+  ttsEnabled?: boolean;
+  /** Soft-disable auto-voice after this much local inactivity (default 15 min). */
+  idleTimeoutMs?: number;
+  /** App-default TTS used when the contact has no voice of its own. */
+  speakFallback?: SpeakFallback | null;
+  /** Speech chunking policy (from the app-default reply-voice settings). */
+  chunkingConfig?: SpeechChunkingConfig;
   /**
    * What sending a message does to speech that is still playing or queued. Host
    * supplies this from its persisted voice-modes settings; the default
@@ -152,6 +167,11 @@ export function Composer({
   onReasoningEffort,
   autoVoice = false,
   onToggleAutoVoice,
+  autoSpeak = true,
+  ttsEnabled = true,
+  idleTimeoutMs,
+  speakFallback = null,
+  chunkingConfig,
   voiceInterruptPolicy = 'skip_current',
   textScaleDelta = 0,
   onTextScaleDelta,
@@ -174,8 +194,6 @@ export function Composer({
   const fileRef = useRef<HTMLInputElement>(null);
   const holdRef = useRef<HTMLButtonElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  /** Assistant text already spoken by the auto-voice toggle, so a re-render never repeats it. */
-  const spokenTurnsRef = useRef<Set<string>>(new Set());
   /**
    * The queue factory reads these refs so the (stable) queue always targets the
    * live agent and the live interrupt policy without being rebuilt every render.
@@ -185,36 +203,13 @@ export function Composer({
     virtualEmployeeId: null,
   });
   const latestInterruptPolicyRef = useRef<VoiceInterruptPolicy>(voiceInterruptPolicy);
+  latestInterruptPolicyRef.current = voiceInterruptPolicy;
   /**
-   * Serialised auto-speak queue: one TTS controller per agent, newest reply for
-   * an agent wins over an unstarted older one, and a user send barges in
-   * according to `voiceInterruptPolicy`. Shared shape with the desktop's
-   * notification speaker so barge-in behaves the same in every client.
+   * The auto-speak rail is created after `chatState` (it needs the live turn
+   * list), but the send callback above needs to barge in on it. A ref bridges
+   * the two without reordering the hooks.
    */
-  const speakQueueRef = useRef<AutoSpeakQueue | null>(null);
-  if (speakQueueRef.current === null) {
-    speakQueueRef.current = createAutoSpeakQueue({
-      createController: (agentId) => {
-        // Resolve the mounted target fresh per controller so a panel/agent switch
-        // is honoured, and degrade to a no-op when this build has no TTS surface.
-        if (typeof chat.createSpeakTurn !== 'function') {
-          return { speak: async () => undefined, cancel: () => undefined };
-        }
-        const target = latestTargetRef.current;
-        return chat.createSpeakTurn({
-          agentId,
-          virtualAgentId: target?.virtualEmployeeId ?? null,
-        });
-      },
-      getInterruptPolicy: () => latestInterruptPolicyRef.current,
-    });
-  }
-  useEffect(() => {
-    const queue = speakQueueRef.current;
-    return () => {
-      queue?.reset();
-    };
-  }, []);
+  const autoSpeakRef = useRef<ReturnType<typeof useAutoSpeak> | null>(null);
   const sessionRef = useRef<{
     cancel: () => void;
     finish: (commit: boolean) => Promise<void>;
@@ -287,7 +282,7 @@ export function Composer({
       // A user send barges in on speech that is still playing/queued, per the
       // configured policy; the spoken channel flag tells the server to author a
       // concise, spoken-friendly reply (never a raw client prompt).
-      if (autoVoice) speakQueueRef.current?.interrupt();
+      if (autoVoice) autoSpeakRef.current?.interrupt();
       result = await chat.sendMessage(payloadText, {
         conversationId: conversationId || undefined,
         contactId: contactId || undefined,
@@ -590,28 +585,48 @@ export function Composer({
   const [callMenuOpen, setCallMenuOpen] = useState(false);
   const callSnap = composerCallSnapshot(chatState.calls, chat.getVoiceSurface());
   const callTarget = resolveComposerCallTarget(contacts, contactId);
+  // Keep the controller factory's target ref fresh so a panel/agent switch is
+  // honoured without rebuilding the queue.
+  latestTargetRef.current = {
+    agentId: callTarget?.agentId ?? contactId ?? null,
+    virtualEmployeeId: callTarget?.virtualEmployeeId ?? null,
+  };
+  const speakFallbackRef = useRef(speakFallback);
+  speakFallbackRef.current = speakFallback;
 
   /**
-   * Auto voice: speak each new assistant reply once, when the toggle is on and
-   * the turn has finished streaming. Keyed by turn id so a re-render (or a
-   * history rehydrate) never replays audio the user already heard. A missing
-   * TTS surface (or a failed synthesis) degrades to silence — it never blocks
-   * the composer.
+   * Auto voice: event-driven and streaming-aware. The hook speaks completed
+   * sentences as they arrive (not only after the stream finishes), reports the
+   * speaking state to the shared store so the conversation list and companion
+   * window stay in sync, and cancels playback when auto-voice is turned off.
    */
-  useEffect(() => {
-    if (!autoVoice || streaming) return;
-    if (typeof chat.createSpeakTurn !== 'function') return;
-    const turns = chatState.turns;
-    const last = [...turns].reverse().find((t) => t.role === 'assistant' && t.text?.trim());
-    if (!last) return;
-    const key = spokenTurnKey(last);
-    if (spokenTurnsRef.current.has(key)) return;
-    spokenTurnsRef.current.add(key);
-    const agentId = (callTarget?.agentId || contactId || '').trim();
-    // Routed through the queue so a burst of replies is serialised and a user
-    // send barges in per the configured interruption policy.
-    speakQueueRef.current?.speak(last.text.trim(), agentId || null);
-  }, [autoVoice, streaming, chatState.turns, chat, callTarget?.agentId, callTarget?.virtualEmployeeId, contactId]);
+  const autoSpeakRail = useAutoSpeak({
+    conversationId: conversationId ?? null,
+    agentId: callTarget?.agentId ?? contactId ?? null,
+    createController: (agentId) => {
+      if (typeof chat.createSpeakTurn !== 'function') {
+        return { speak: async () => undefined, cancel: () => undefined };
+      }
+      const target = latestTargetRef.current;
+      const fallback = speakFallbackRef.current;
+      return chat.createSpeakTurn({
+        agentId,
+        virtualAgentId: target?.virtualEmployeeId ?? null,
+        fallbackModelId: fallback?.modelId ?? null,
+        fallbackVoiceId: fallback?.voiceId ?? null,
+        fallbackVoiceSampleRef: fallback?.voiceSampleRef ?? null,
+        fallbackVoiceSampleTranscript: fallback?.voiceSampleTranscript ?? null,
+      });
+    },
+    getInterruptPolicy: () => latestInterruptPolicyRef.current,
+    turns: chatState.turns,
+    streaming: Boolean(streaming),
+    autoVoice,
+    enabled: autoSpeak,
+    idleTimeoutMs,
+    chunkingConfig,
+  });
+  autoSpeakRef.current = autoSpeakRail;
 
   const startCall = useCallback(
     async (mode: ComposerCallMode) => {
@@ -855,17 +870,24 @@ export function Composer({
                   <IconPhone />
                 </button>
               ) : null}
+              {ttsEnabled ? (
               <button
                 type="button"
-                className={`nexus-chat__icon-btn nexus-chat__icon-btn--label${autoVoice ? ' is-on' : ''}`}
+                className={`nexus-chat__icon-btn nexus-chat__icon-btn--label nexus-chat__icon-btn--auto-voice${autoVoice ? ' is-on' : ''}${autoSpeakRail.speaking ? ' is-speaking' : ''}${autoVoice && autoSpeakRail.standby ? ' is-standby' : ''}`}
                 aria-pressed={autoVoice ? 'true' : 'false'}
                 aria-label={`Auto voice: ${autoVoice ? 'on' : 'off'}`}
                 title={autoVoice ? 'Auto voice: on' : 'Auto voice: off'}
-                onClick={() => onToggleAutoVoice?.()}
+                onClick={() => {
+                  // Turning auto-voice off must stop whatever is playing right
+                  // now — not just prevent the next reply from being spoken.
+                  if (autoVoice) autoSpeakRail.cancel();
+                  onToggleAutoVoice?.();
+                }}
               >
                 <IconSpeaker />
                 <span className="nexus-chat__icon-btn-label">Auto voice</span>
               </button>
+              ) : null}
               {onTextScaleDelta ? (
                 <>
                   <button

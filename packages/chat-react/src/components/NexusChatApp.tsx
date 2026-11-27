@@ -39,6 +39,8 @@ import {
 } from '../features.js';
 import { useChatPanel } from '../hooks/useChatState.js';
 import { useOutgoingQueue } from '../hooks/useOutgoingQueue.js';
+import { useVoiceActivity } from '../hooks/useVoiceActivity.js';
+import { voiceActivityStore } from '@nexus/chat-core';
 import { applyPrefillComposer } from '../bridge/applyPrefillComposer.js';
 import { createHostBridge, type HostBridge, type SdkToHostMessage } from '../bridge/host-bridge.js';
 import {
@@ -59,13 +61,15 @@ import {
   initialFundingGate,
   selectFunding,
   type FundingGateState,
+  type SpeechChunkingConfig,
 } from '@nexus/chat-core';
 import { ContactActionSheet } from './ContactActionSheet.js';
 import { VoiceLayout } from './VoiceLayout.js';
+import type { SpeakFallback } from './VoiceLayout.js';
 import { RoomsPanel } from './RoomsPanel.js';
 import { ApprovalsStrip } from './ApprovalsStrip.js';
 import { SubAgentsStrip } from './SubAgentsStrip.js';
-import { SpendChip } from './SpendChip.js';
+import { SpendChip, formatMinor } from './SpendChip.js';
 import { AdminRoutes } from './admin/AdminRoutes.js';
 import { appendComposerDraft } from '../utils/composerDraft.js';
 import { openContactThread } from '../utils/openContactFlow.js';
@@ -113,7 +117,7 @@ import { ContactPickerOverlay, type ContactPickerSelection } from '../inbox/Cont
 import { CreateRoomDialog, type CreateRoomSubmit } from '../inbox/CreateRoomDialog.js';
 import { startAgentThread, startDirectMessage, createGroupRoom, dmResumeIndex } from '../inbox/startConversation.js';
 import { filterInboxRowsForLockedAgent, rowOwnerMark } from '../inbox/inboxRows.js';
-import { readAutoVoice, writeAutoVoice } from '../chrome/auto-voice.js';
+
 import type { VoiceInterruptPolicy } from '../chrome/voice-interrupt.js';
 import { applyTextScaleToElement, readTextScaleDelta, writeTextScaleDelta } from '../chrome/text-scale.js';
 import { resolveChatChrome } from '../chrome/chat-chrome.js';
@@ -279,8 +283,30 @@ export type NexusChatAppProps = {
    * the host's persisted voice-modes settings. Defaults to `skip_current`.
    */
   voiceInterruptPolicy?: VoiceInterruptPolicy;
+  /**
+   * Soft-disable auto-voice after this much local inactivity (default 15 min).
+   * Remote messages/notifications do not reset the timer; a local send does.
+   */
+  voiceIdleTimeoutMs?: number;
+  /** App-default TTS used when a contact has no voice of its own. */
+  speakFallback?: SpeakFallback | null;
+  /** Speech chunking policy (from the app-default reply-voice settings). */
+  chunkingConfig?: SpeechChunkingConfig | null;
   /** Portal page where the user can grant the app's missing permissions. */
   grantUrl?: string;
+  /**
+   * Open the host's voice settings surface. When omitted, the speaking-turn
+   * controls hide the "configure" button (cancel + auto-voice toggle stay).
+   */
+  onOpenVoiceSettings?: () => void;
+  /**
+   * TTS/STT spend for the open conversation from the host's client-side voice
+   * ledger, in minor units. Merged into the per-conversation cost chip so speech
+   * is counted alongside LLM turns.
+   */
+  voiceCostMinor?: number | null;
+  /** Currency for `voiceCostMinor` (falls back to the LLM usage currency). */
+  voiceCostCurrency?: string | null;
 };
 
 function mapDataAccessInfo(info: unknown): DataAccessPromptModel | null {
@@ -356,6 +382,9 @@ export function NexusChatApp({
   activePlan = null,
   onQuestionAnswered,
   voiceInterruptPolicy = 'skip_current',
+  voiceIdleTimeoutMs,
+  speakFallback = null,
+  chunkingConfig = null,
   onError,
   displayName: displayNameProp,
   avatarUrl: avatarUrlProp,
@@ -367,6 +396,9 @@ export function NexusChatApp({
   workingOnLedger,
   onChatReady,
   grantUrl,
+  onOpenVoiceSettings,
+  voiceCostMinor = null,
+  voiceCostCurrency = null,
 }: NexusChatAppProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const onErrorRef = useRef(onError);
@@ -615,16 +647,26 @@ export function NexusChatApp({
   /** Quickbar state: the Archive link swaps the list to archived threads. */
   const [inboxArchived, setInboxArchived] = useState(false);
   /** Composer preferences shared across panels and persisted to storage. */
-  const [autoVoice, setAutoVoice] = useState(() => readAutoVoice(false));
   const [textScaleDelta, setTextScaleDelta] = useState(() => readTextScaleDelta(0));
   const [voiceView, setVoiceView] = useState<'background' | 'transcript' | 'avatar'>('background');
   const [moreOpen, setMoreOpen] = useState(false);
   const [catalog, setCatalog] = useState<PickerModel[]>([]);
+  const catalogRef = useRef<PickerModel[]>([]);
+  catalogRef.current = catalog;
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [defaultModelId, setDefaultModelId] = useState<string | null>(null);
   const [audioModels, setAudioModels] = useState<DictationModel[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
+  // Restore the per-conversation model once the catalog is available: a
+  // conversation's `lastModelId` may be a `modelRef` that only maps to a picker
+  // id after the catalog loads (cold start / slow catalog).
+  useEffect(() => {
+    if (!selectedModelId) return;
+    if (catalog.some((m) => m.id === selectedModelId)) return;
+    const hit = catalog.find((m) => m.modelRef === selectedModelId);
+    if (hit) setSelectedModelId(hit.id);
+  }, [catalog, selectedModelId]);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffortLevel>('xhigh');
 
   const [viewerTabs, setViewerTabs] = useState<FileViewerTab[]>([]);
@@ -711,6 +753,21 @@ export function NexusChatApp({
       : null);
   const sheetContact = findChatContact(state.contacts, sheetContactId || '') || null;
   const conversationId = panel?.conversationId || state.conversationId;
+  // Per-conversation cost for the model row: LLM turns (already loaded on the
+  // panel) + TTS/STT from the host voice ledger. No extra DB read.
+  const conversationCostMinor =
+    (panel?.usage?.displayCostMinor ?? panel?.usage?.costCents ?? 0) + (voiceCostMinor ?? 0);
+  const conversationCostLabel =
+    conversationCostMinor > 0
+      ? formatMinor(
+          conversationCostMinor,
+          panel?.usage?.displayCurrency ?? voiceCostCurrency ?? null,
+        )
+      : null;
+  // Auto-voice is per conversation and event-driven: the shared store keeps
+  // every window in sync and persists the flag per conversation.
+  const voiceActivity = useVoiceActivity(conversationId);
+  const autoVoice = voiceActivity.autoVoice;
   const headerOwnerMark = useMemo(() => {
     const openId = conversationId || '';
     const row =
@@ -836,6 +893,31 @@ export function NexusChatApp({
   const focusedConversationIdRef = useRef<string | null>(null);
   focusedConversationIdRef.current = conversationId ?? null;
   /**
+   * The conversation whose per-conversation stream just finished, and when.
+   *
+   * The server's generation-done inbox beat carries no `messageId`, so the
+   * focused-thread branch below cannot tell "the stream already delivered this
+   * turn" from "a background turn landed a message". Without this marker it
+   * reloads the whole thread right after a live reply, which visibly re-renders
+   * the transcript and interrupts the message animation. Track the stream's
+   * true→false transition synchronously from the chat store (not from a render
+   * effect) so the marker is set before the inbox beat is handled.
+   */
+  const lastStreamEndRef = useRef<{ conversationId: string | null; at: number } | null>(null);
+  useEffect(() => {
+    let prevStreaming = chat.getState().streaming;
+    return chat.subscribe(() => {
+      const next = chat.getState();
+      if (prevStreaming && !next.streaming) {
+        lastStreamEndRef.current = {
+          conversationId: next.conversationId ?? null,
+          at: Date.now(),
+        };
+      }
+      prevStreaming = next.streaming;
+    });
+  }, [chat]);
+  /**
    * Live user-inbox handler: a background agent turn (self-wake / reminder)
    * writes a message with no per-conversation stream, so without this the sidebar
    * row stayed stale and an already-open thread stayed blank until the user
@@ -853,6 +935,25 @@ export function NexusChatApp({
       const unreadDelta = typeof data.unreadDelta === 'number' ? data.unreadDelta : 0;
       const kind = typeof data.kind === 'string' ? data.kind : '';
       const isMessage = Boolean(unreadDelta) || kind === 'message' || kind === 'new_message';
+      // A live reply's per-conversation stream already delivered the turn. The
+      // generation-done inbox beat has no message id, so treat "this conversation
+      // is streaming, or just finished streaming with a delivered assistant turn"
+      // as "already in the thread" and skip the full history reload that would
+      // re-render the transcript.
+      const liveState = chatRef.current.getState();
+      const lastTurn = liveState.turns[liveState.turns.length - 1];
+      const streamDelivered = Boolean(
+        lastTurn && lastTurn.role === 'assistant' && (lastTurn.text || '').trim(),
+      );
+      const lastStreamEnd = lastStreamEndRef.current;
+      const justStreamed =
+        streamDelivered &&
+        (liveState.streaming ||
+          Boolean(
+            lastStreamEnd &&
+              lastStreamEnd.conversationId === conversationId &&
+              Date.now() - lastStreamEnd.at < 10_000,
+          ));
 
       // Generation beats carry the session-list "…" dot. The server announces
       // `generationInProgress: true/false` (and a `generation` kind) for a
@@ -896,17 +997,25 @@ export function NexusChatApp({
         ),
       );
       // Focused + visible thread: render the new message live, like any
-      // messenger. Otherwise refresh so the badge/preview move on their own.
+      // messenger. But if the per-conversation stream already delivered this
+      // message (the normal case for a live reply), a full history reload would
+      // replace the whole thread and visibly refresh it — skip it.
       const isFocused = focusedConversationIdRef.current === conversationId;
       const documentVisible =
         typeof document === 'undefined' || document.visibilityState === 'visible';
       if (isFocused && documentVisible) {
-        void loadThreadHistory({
-          chat: chatRef.current,
-          client: clientRef.current,
-          conversationId,
-          expectsContent: true,
-        });
+        const messageId = typeof data.messageId === 'string' ? data.messageId : null;
+        const alreadyInThread = messageId
+          ? chatRef.current.getState().turns.some((turn) => turn.id === messageId)
+          : false;
+        if (!alreadyInThread && !justStreamed) {
+          void loadThreadHistory({
+            chat: chatRef.current,
+            client: clientRef.current,
+            conversationId,
+            expectsContent: true,
+          });
+        }
       } else {
         void reloadListsRef.current?.();
       }
@@ -1074,11 +1183,9 @@ export function NexusChatApp({
   }, [textScaleDelta]);
 
   const toggleAutoVoice = useCallback(() => {
-    setAutoVoice((prev) => {
-      writeAutoVoice(!prev);
-      return !prev;
-    });
-  }, []);
+    if (!conversationId) return;
+    voiceActivityStore.setAutoVoice(conversationId, !autoVoice);
+  }, [conversationId, autoVoice]);
 
   const nudgeTextScale = useCallback((next: number) => {
     setTextScaleDelta((prev) => {
@@ -1215,6 +1322,14 @@ export function NexusChatApp({
         conversationId: row.conversationId || null,
         roomId: row.roomId,
       });
+      // Restore this conversation's last model (inference `metadata.modelId`,
+      // surfaced as `lastModelId` on the list row) so the picker sticks per
+      // agent across turns and restarts — no extra command needed.
+      const lastModelId = row.lastModelId ?? null;
+      const modelHit = lastModelId
+        ? catalog.find((m) => m.id === lastModelId || m.modelRef === lastModelId)
+        : null;
+      setSelectedModelId(modelHit?.id ?? lastModelId);
       if (row.roomId && !row.conversationId) {
         chat.rehydrateTurns([], { roomId: row.roomId, detachStream: true });
         try {
@@ -1237,7 +1352,7 @@ export function NexusChatApp({
         setListError(error instanceof Error ? error.message : 'Could not open conversation');
       }
     },
-    [chat, chrome.showConversationDrawer, client, identities, lockedAgent],
+    [chat, chrome.showConversationDrawer, client, identities, lockedAgent, catalog],
   );
 
   /**
@@ -1595,7 +1710,15 @@ export function NexusChatApp({
         }
         if (msg.type === 'openContact' && msg.contactId) {
           if (lockedAgent && msg.contactId !== lockedAgent.virtualEmployeeId) return;
-          void openContactThread(chat, msg.contactId);
+          void openContactThread(chat, msg.contactId).then((res) => {
+            // Restore the resumed thread's last model (same `lastModelId` the
+            // list row carries) so opening a contact keeps the per-agent pick.
+            const lastModelId = res.lastModelId ?? null;
+            const hit = lastModelId
+              ? catalogRef.current.find((m) => m.id === lastModelId || m.modelRef === lastModelId)
+              : null;
+            setSelectedModelId(hit?.id ?? lastModelId);
+          });
         }
         if (msg.type === 'prefillComposer') {
           const requested = msg.contactId?.trim();
@@ -1839,6 +1962,14 @@ export function NexusChatApp({
             value={reasoningForSend}
             onChange={setReasoningEffort}
           />
+          {conversationCostLabel ? (
+            <span
+              className="nexus-chat__model-row-cost"
+              title="Conversation cost (LLM + speech)"
+            >
+              {conversationCostLabel}
+            </span>
+          ) : null}
         </div>
         {catalogError ? (
           <p className="nexus-chat__muted" role="alert">
@@ -1880,6 +2011,10 @@ export function NexusChatApp({
           showModelPicker={false}
           autoVoice={autoVoice}
           onToggleAutoVoice={toggleAutoVoice}
+          ttsEnabled={features.tts}
+          idleTimeoutMs={voiceIdleTimeoutMs}
+          speakFallback={speakFallback}
+          chunkingConfig={chunkingConfig ?? undefined}
           voiceInterruptPolicy={voiceInterruptPolicy}
           textScaleDelta={textScaleDelta}
           onTextScaleDelta={nudgeTextScale}
@@ -1899,7 +2034,7 @@ export function NexusChatApp({
     );
   }
 
-  const showVoice = voiceOpen || route === 'scene';
+  const showVoice = features.voice && (voiceOpen || route === 'scene');
   const voiceCollapsed = Boolean(collapsed || route === 'scene');
   const showComposer = !collapsed && route !== 'scene';
 
@@ -2197,11 +2332,22 @@ export function NexusChatApp({
                   chat={chat}
                   client={client}
                   contact={contact}
+                  conversationId={conversationId}
                   turns={panel?.turns || []}
                   streaming={panel?.streaming || state.streaming}
                   collapsed={voiceCollapsed}
                   view={voiceView}
                   autoStart
+                  // Exactly one surface owns the auto-speak rail. The voice view
+                  // owns it while visible; the composer owns it in the normal
+                  // chat view, so a reply is spoken once and the cross-window
+                  // speaking events have a single owner.
+                  autoSpeak={voiceView !== 'background'}
+                  ttsEnabled={features.tts}
+                  idleTimeoutMs={voiceIdleTimeoutMs}
+                  speakFallback={speakFallback}
+                  chunkingConfig={chunkingConfig ?? undefined}
+                  vrmEnabled={features.companionVrm}
                   onView={setVoiceView}
                   onVoiceActive={(active) => onPostToHost?.({ type: 'voiceActive', active })}
                   onVoiceState={(state) =>
@@ -2231,6 +2377,21 @@ export function NexusChatApp({
                   historyHasMore={historyState?.hasMore}
                   historyLoadingMore={historyState?.loadingMore}
                   onLoadOlder={loadOlder}
+                  // The chat history highlights the message being spoken and
+                  // offers the same compact controls as the voice transcript.
+                  // Driven by the shared store so it stays in sync with the
+                  // companion window and the conversation list.
+                  speakingTurnId={voiceActivity.turnId}
+                  autoVoice={voiceActivity.autoVoice}
+                  onCancelSpeak={() => {
+                    if (conversationId) voiceActivityStore.cancelSpeech(conversationId);
+                  }}
+                  onToggleAutoVoice={() => {
+                    if (conversationId) {
+                      voiceActivityStore.setAutoVoice(conversationId, !voiceActivity.autoVoice);
+                    }
+                  }}
+                  onOpenVoiceSettings={onOpenVoiceSettings}
                 />
               ) : null}
               <FileViewer
@@ -2292,6 +2453,13 @@ export function NexusChatApp({
                 showModelPicker={composerModelPickerVisible()}
           autoVoice={autoVoice}
           onToggleAutoVoice={toggleAutoVoice}
+          ttsEnabled={features.tts}
+          idleTimeoutMs={voiceIdleTimeoutMs}
+          speakFallback={speakFallback}
+          chunkingConfig={chunkingConfig ?? undefined}
+          // The voice view owns auto-speak while it is visible; the composer
+          // owns it in the normal chat view (one owner, one spoken reply).
+          autoSpeak={voiceView === 'background' || !showVoice}
           voiceInterruptPolicy={voiceInterruptPolicy}
           textScaleDelta={textScaleDelta}
           onTextScaleDelta={nudgeTextScale}
@@ -2424,7 +2592,14 @@ export function NexusChatApp({
               onChange={setSelectedModelId}
             />
           ) : null}
-          <SpendChip panel={panel} chat={chat} client={client} conversationId={conversationId} />
+          <SpendChip
+            panel={panel}
+            chat={chat}
+            client={client}
+            conversationId={conversationId}
+            voiceCostMinor={voiceCostMinor}
+            voiceCostCurrency={voiceCostCurrency}
+          />
           <button type="button" className="nexus-chat__btn" onClick={() => setMoreOpen(false)}>
             Close
           </button>

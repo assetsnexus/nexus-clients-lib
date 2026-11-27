@@ -59,12 +59,28 @@ export type SpeakTurnState = {
   errorMessage: string | null;
   audioUrl: string | null;
   workloadId: string | null;
+  /**
+   * The text this controller is speaking (or last spoke). Null when idle.
+   * Lets a chat surface highlight the spoken message and a companion window
+   * render live subtitles without re-deriving the utterance from the turn list.
+   */
+  text: string | null;
 };
 
 export type SpeakTurnController = {
   getState: () => SpeakTurnState;
   subscribe: (listener: (state: SpeakTurnState) => void) => () => void;
   speak: (text: string, opts?: { forceRecreate?: boolean }) => Promise<void>;
+  /**
+   * Synthesise `text` without playing it (parallel chunk synthesis). Returns the
+   * audio URL, or null when no model is configured / synthesis failed.
+   */
+  prepare: (
+    text: string,
+    opts?: { signal?: AbortSignal },
+  ) => Promise<{ audioUrl: string; workloadId: string } | null>;
+  /** Play an audio URL produced by {@link prepare}. */
+  playPrepared: (audioUrl: string) => Promise<void>;
   cancel: () => Promise<void>;
   replay: () => Promise<void>;
   dispose: () => void;
@@ -310,6 +326,7 @@ export function createSpeakTurnController(opts: {
     errorMessage: null,
     audioUrl: null,
     workloadId: null,
+    text: null,
   };
   const listeners = new Set<(s: SpeakTurnState) => void>();
   let abort: AbortController | null = null;
@@ -370,6 +387,82 @@ export function createSpeakTurnController(opts: {
     }
   };
 
+  /**
+   * Resolve the effective model/voice once per controller. Parallel chunk
+   * synthesis would otherwise issue one contact-tts lookup per chunk.
+   */
+  let cachedContactView: ContactTtsView | null | undefined;
+  async function resolveVoiceSettings(): Promise<{
+    modelId: string | null;
+    voice: string | null;
+    voiceSampleRef: ContactVoiceSampleRef | null;
+    voiceSampleTranscript: string | null;
+  }> {
+    let modelId = opts.fallbackModelId || null;
+    const usingFallback = Boolean(modelId);
+    let voice: string | null = modelId ? opts.fallbackVoiceId || null : null;
+    let voiceSampleRef: ContactVoiceSampleRef | null = usingFallback
+      ? opts.fallbackVoiceSampleRef ?? null
+      : null;
+    let voiceSampleTranscript: string | null = usingFallback
+      ? opts.fallbackVoiceSampleTranscript ?? null
+      : null;
+    if (opts.agentId) {
+      if (cachedContactView === undefined) {
+        cachedContactView = await tryFetchContactTts(
+          opts.client,
+          opts.agentId,
+          opts.virtualAgentId,
+        );
+      }
+      const contactView = cachedContactView;
+      if (contactView?.effectiveTtsModelId) {
+        modelId = contactView.effectiveTtsModelId;
+        voice = null;
+        voiceSampleRef = null;
+        voiceSampleTranscript = null;
+      }
+      if (contactView?.effectiveVoicePreset) voice = contactView.effectiveVoicePreset;
+      if (contactView?.effectiveVoiceSampleRef) {
+        voiceSampleRef = contactView.effectiveVoiceSampleRef;
+      }
+      if (contactView?.effectiveVoiceSampleTranscript) {
+        voiceSampleTranscript = contactView.effectiveVoiceSampleTranscript;
+      }
+    }
+    return { modelId, voice, voiceSampleRef, voiceSampleTranscript };
+  }
+
+  /** Synthesise one chunk without playing it (shared by speak / prepare). */
+  async function synthesize(
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<
+    | { ok: true; audioUrl: string; workloadId: string }
+    | { ok: false; errorMessage: string; workloadId?: string; needsSetup?: boolean }
+  > {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return { ok: false, errorMessage: 'Nothing to read aloud.' };
+    const { modelId, voice, voiceSampleRef, voiceSampleTranscript } =
+      await resolveVoiceSettings();
+    if (!modelId) {
+      return { ok: false, needsSetup: true, errorMessage: SPEAK_NEEDS_SETUP_MESSAGE };
+    }
+    const result: TtsPlaybackResult = await createAndPollTts(
+      opts.client,
+      { model: modelId, text: trimmed, voice, voiceSampleRef, voiceSampleTranscript },
+      { signal, intervalMs: 800, maxAttempts: 60 },
+    );
+    if (!result.ok) {
+      return {
+        ok: false,
+        errorMessage: result.errorMessage || 'Voice generation failed',
+        workloadId: result.workloadId,
+      };
+    }
+    return { ok: true, audioUrl: result.audioUrl, workloadId: result.workloadId };
+  }
+
   return {
     getState: () => state,
     subscribe(listener) {
@@ -384,7 +477,14 @@ export function createSpeakTurnController(opts: {
         emit({ phase: 'error', errorMessage: 'Nothing to read aloud.' });
         return;
       }
-      if (!speakOpts?.forceRecreate && state.audioUrl && state.phase === 'done') {
+      if (
+        !speakOpts?.forceRecreate &&
+        state.audioUrl &&
+        state.phase === 'done' &&
+        // Only replay the cached audio for the SAME text. A different chunk must
+        // be synthesised, or the queue repeats the previous output.
+        state.text === trimmed
+      ) {
         await playUrl(state.audioUrl);
         return;
       }
@@ -394,71 +494,30 @@ export function createSpeakTurnController(opts: {
       }
       stopAudio();
       abort = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      emit({ phase: 'processing', errorMessage: null, workloadId: null });
+      emit({ phase: 'processing', errorMessage: null, workloadId: null, text: trimmed });
 
-      let modelId = opts.fallbackModelId || null;
-      // Fallback model + voice + clone sample travel together: the sample belongs
-      // to the fallback model, so it must be seeded only while that model is in
-      // effect (a contact model switch clears all three below).
-      const usingFallback = Boolean(modelId);
-      let voice: string | null = modelId ? opts.fallbackVoiceId || null : null;
-      let voiceSampleRef: ContactVoiceSampleRef | null =
-        usingFallback ? opts.fallbackVoiceSampleRef ?? null : null;
-      let voiceSampleTranscript: string | null =
-        usingFallback ? opts.fallbackVoiceSampleTranscript ?? null : null;
-      let contactView: ContactTtsView | null = null;
-      if (opts.agentId) {
-        // Never let a dead contact lookup abort a speak the fallback model could
-        // serve — the 404 for an unreachable agent is a normal answer here.
-        contactView = await tryFetchContactTts(opts.client, opts.agentId, opts.virtualAgentId);
-        // A contact model/voice fully supersedes the app default: the voice
-        // belongs to the model, so the fallback voice must not survive a model
-        // switch (a `reference_id` from the default model is meaningless here).
-        if (contactView?.effectiveTtsModelId) {
-          modelId = contactView.effectiveTtsModelId;
-          voice = null;
-          voiceSampleRef = null;
-          voiceSampleTranscript = null;
-        }
-        if (contactView?.effectiveVoicePreset) voice = contactView.effectiveVoicePreset;
-        if (contactView?.effectiveVoiceSampleRef) {
-          voiceSampleRef = contactView.effectiveVoiceSampleRef;
-        }
-        if (contactView?.effectiveVoiceSampleTranscript) {
-          voiceSampleTranscript = contactView.effectiveVoiceSampleTranscript;
-        }
-      }
-      // Soft fallback for auto-voice; manual speak UI probes needs_setup first.
-      if (!modelId) {
-        emit({
-          phase: 'needs_setup',
-          errorMessage: SPEAK_NEEDS_SETUP_MESSAGE,
-        });
-        return;
-      }
-
-      const result: TtsPlaybackResult = await createAndPollTts(
-        opts.client,
-        {
-          model: modelId,
-          text: trimmed,
-          voice,
-          voiceSampleRef,
-          voiceSampleTranscript,
-        },
-        { signal: abort?.signal, intervalMs: 800, maxAttempts: 60 },
-      );
+      const result = await synthesize(trimmed, abort?.signal);
       if (disposed) return;
       if (!result.ok) {
         emit({
-          phase: 'error',
-          errorMessage: result.errorMessage || 'Voice generation failed',
+          phase: result.needsSetup ? 'needs_setup' : 'error',
+          errorMessage: result.errorMessage,
           workloadId: result.workloadId || null,
         });
         return;
       }
       emit({ workloadId: result.workloadId, audioUrl: result.audioUrl });
       await playUrl(result.audioUrl);
+    },
+    async prepare(text, prepareOpts) {
+      if (disposed) return null;
+      const result = await synthesize(text, prepareOpts?.signal);
+      if (!result.ok) return null;
+      return { audioUrl: result.audioUrl, workloadId: result.workloadId };
+    },
+    async playPrepared(audioUrl) {
+      if (disposed) return;
+      await playUrl(audioUrl);
     },
     async cancel() {
       if (abort) {
@@ -468,7 +527,7 @@ export function createSpeakTurnController(opts: {
       const workloadId = state.workloadId;
       stopAudio();
       await cancelWorkload(workloadId);
-      emit({ phase: 'idle', errorMessage: null });
+      emit({ phase: 'idle', errorMessage: null, text: null });
     },
     async replay() {
       if (state.audioUrl) {
@@ -481,6 +540,7 @@ export function createSpeakTurnController(opts: {
       disposed = true;
       if (abort) abort.abort();
       stopAudio();
+      state = { ...state, text: null };
       listeners.clear();
     },
   };

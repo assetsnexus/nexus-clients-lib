@@ -107,9 +107,9 @@ function makeFakeChat(): FakeChat {
     subscribeRemotePlaybackStream: () => () => {},
     getRemotePlaybackStream: () => null,
     createSpeakTurn: () => ({
-      getState: () => ({ phase: 'idle', errorMessage: null, audioUrl: null, workloadId: null }),
+      getState: () => ({ phase: 'idle', errorMessage: null, audioUrl: null, workloadId: null, text: null }),
       subscribe: (listener: (s: unknown) => void) => {
-        listener({ phase: 'idle', errorMessage: null, audioUrl: null, workloadId: null });
+        listener({ phase: 'idle', errorMessage: null, audioUrl: null, workloadId: null, text: null });
         return () => {};
       },
       speak: () => Promise.resolve(),

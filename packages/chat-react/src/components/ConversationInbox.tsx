@@ -19,6 +19,7 @@ import {
   type KindFilter,
 } from '../inbox/inboxRows.js';
 import { CachedAvatarImage } from './CachedAvatarImage.js';
+import { VoiceActivityIcon } from './VoiceActivityIcon.js';
 import {
   ROW_ACTION_LABELS,
   rowActionsFor,
@@ -490,6 +491,7 @@ export function ConversationInbox(props: ConversationInboxProps) {
                   {row.unreadCount > 0 ? (
                     <span className="nexus-chat__session-unread">{row.unreadCount}</span>
                   ) : null}
+                  <VoiceActivityIcon conversationId={row.conversationId} title={`Voice: ${row.title}`} />
                 </span>
                 {nest.length || row.activeSubAgentCount || row.summary || badge ? (
                   <span className="nexus-chat__session-subtitle">

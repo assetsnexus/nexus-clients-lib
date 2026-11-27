@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createSpeakTurnController,
   createVoiceModeState,
+  voiceActivityStore,
   type ChatContact,
   type CommandClient,
   type NexusChat,
+  type SpeechChunkingConfig,
   type VoiceLayoutMode,
 } from '@nexus/chat-core';
+import { useVoiceActivity } from '../hooks/useVoiceActivity.js';
 import { ThreadView } from './ThreadView.js';
 import { VoiceAvatarCanvas, type VoiceAvatarHost } from './VoiceAvatarCanvas.js';
 import { CachedAvatarImage } from './CachedAvatarImage.js';
@@ -22,7 +25,7 @@ import {
 import { useCompanionState } from '../hooks/useChatState.js';
 import { WakeMicIndicator } from './WakeMicIndicator.js';
 import { readWakeWordConfig, type WakeSurfaceStateSnapshot } from './wake-word-chrome.js';
-import { createAutoSpeakQueue, type AutoSpeakQueue } from '../chrome/auto-speak.js';
+import { useAutoSpeak } from '../hooks/useAutoSpeak.js';
 import { spokenTurnKey } from '../chrome/auto-voice.js';
 import type { VoiceInterruptPolicy } from '../chrome/voice-interrupt.js';
 import {
@@ -70,6 +73,34 @@ export type VoiceLayoutProps = {
    */
   autoVoice?: boolean;
   onToggleAutoVoice?: () => void;
+  /**
+   * Whether this surface owns the auto-speak rail. A host that also mounts the
+   * composer must disable one of the two so a reply is spoken once (and the
+   * cross-window speaking events have a single owner). Defaults to true — the
+   * companion window has no composer.
+   */
+  autoSpeak?: boolean;
+  /** Show the TTS controls (Speak + Auto voice). `false` hides them entirely. */
+  ttsEnabled?: boolean;
+  /** Soft-disable auto-voice after this much local inactivity (default 15 min). */
+  idleTimeoutMs?: number;
+  /** Speech chunking policy (from the app-default reply-voice settings). */
+  chunkingConfig?: SpeechChunkingConfig;
+  /** Render the 3D VRM avatar. `false` falls back to the profile image. */
+  vrmEnabled?: boolean;
+  /**
+   * Mirror a sibling window's playback: when this surface is not the one playing
+   * but the shared store says an agent is speaking, play the store's audio URL
+   * muted here and lip-sync the avatar from that same source. The companion
+   * window sets this; the main chat does not.
+   */
+  mirrorPlayback?: boolean;
+  /**
+   * Conversation this surface is bound to. When set, the surface syncs its
+   * auto-voice flag and speaking state through the shared `voiceActivityStore`
+   * so the conversation list and every other window stay in sync.
+   */
+  conversationId?: string | null;
   /** What sending a message does to speech that is still playing or queued. */
   voiceInterruptPolicy?: VoiceInterruptPolicy;
   /** Override slot; when omitted, lazy CompanionCanvas loads for avatar/split. */
@@ -88,6 +119,17 @@ export type VoiceLayoutProps = {
   view?: 'background' | 'transcript' | 'avatar';
   onView?: (view: 'background' | 'transcript' | 'avatar') => void;
   onVoiceState?: (state: { active: boolean; muted: boolean; status: string; errorMessage: string | null }) => void;
+  /**
+   * Fired when the speak controller's state changes (phase + spoken text).
+   * Lets a host render a speaking indicator / live subtitles and highlight the
+   * spoken message without re-deriving it from the turn list. Change-gated.
+   */
+  onSpeakState?: (state: {
+    speaking: boolean;
+    text: string | null;
+    turnId: string | null;
+    phase: import('@nexus/chat-core').SpeakTurnPhase;
+  }) => void;
   autoStart?: boolean;
   /**
    * Render the walkable companion scene ({@link CompanionSceneCanvas}) instead of
@@ -139,6 +181,12 @@ export function VoiceLayout({
   onOpenVoiceSettings,
   autoVoice = false,
   onToggleAutoVoice,
+  autoSpeak = true,
+  ttsEnabled = true,
+  idleTimeoutMs,
+  chunkingConfig,
+  vrmEnabled = true,
+  mirrorPlayback = false,
   voiceInterruptPolicy = 'skip_current',
   presence: presenceProp,
   onPlaybackStream,
@@ -146,6 +194,8 @@ export function VoiceLayout({
   view,
   onView,
   onVoiceState,
+  onSpeakState,
+  conversationId,
   autoStart,
   sceneMode = false,
   onAvatarHost,
@@ -154,6 +204,23 @@ export function VoiceLayout({
   hideWakeIndicator = false,
   captureEnabled = true,
 }: VoiceLayoutProps) {
+  // Per-conversation voice activity from the shared store. When the host does
+  // not pass a `conversationId`, the store is bypassed and the surface behaves
+  // exactly as before (auto-voice stays a plain prop).
+  const voiceActivity = useVoiceActivity(conversationId ?? null);
+  const effectiveAutoVoice = conversationId ? voiceActivity.autoVoice : autoVoice;
+  /**
+   * Toggle auto-voice. When the surface is bound to a conversation the toggle
+   * goes through the shared store so every window (chat, companion, list) stays
+   * in sync; otherwise it defers to the host's plain prop.
+   */
+  const handleToggleAutoVoice = useCallback(() => {
+    if (conversationId) {
+      voiceActivityStore.setAutoVoice(conversationId, !effectiveAutoVoice);
+      return;
+    }
+    onToggleAutoVoice?.();
+  }, [conversationId, effectiveAutoVoice, onToggleAutoVoice]);
   const voiceMode = useMemo(
     () => createVoiceModeState({ layout: initialLayout, splitRatio: 0.45 }),
     [initialLayout],
@@ -296,6 +363,20 @@ export function VoiceLayout({
     },
     [onPlaybackStream],
   );
+  /**
+   * Latest `emitPlayback` for the long-lived auto-speak queue. The queue is
+   * created once (a ref) and caches one controller per agent, so it must not
+   * close over a stale `emitPlayback` when the host's callback changes.
+   */
+  const emitPlaybackRef = useRef(emitPlayback);
+  emitPlaybackRef.current = emitPlayback;
+  /**
+   * The agent this surface is currently bound to. A group room can hold several
+   * speaking agents; only the bound agent's stream may drive this avatar's
+   * lip-sync, so another agent's TTS never animates the wrong face.
+   */
+  const boundAgentIdRef = useRef<string>('');
+  boundAgentIdRef.current = contact?.agentId || contact?.id || '';
 
   // WebRTC remote track → lip-sync
   useEffect(() => {
@@ -321,7 +402,15 @@ export function VoiceLayout({
     errorMessage: null,
     audioUrl: null,
     workloadId: null,
+    text: null,
   });
+  /**
+   * The turn currently being spoken. Set when a speak starts (auto or manual)
+   * and cleared when the controller leaves playing/processing. Lets the chat
+   * highlight the exact message and the companion show its subtitle.
+   */
+  const [speakingTurnId, setSpeakingTurnId] = useState<string | null>(null);
+  const speakingTurnRef = useRef<string | null>(null);
   /**
    * One controller for the whole surface, recreated only when the target agent
    * or fallback changes. Re-creating it per click (as before) meant a second
@@ -363,14 +452,15 @@ export function VoiceLayout({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat, speakKey, emitPlayback]);
   const speakBusy = speakState.phase === 'processing' || speakState.phase === 'playing';
-  /**
-   * Auto-voice: when on, each new assistant reply is spoken without a click.
-   * Routed through a per-agent queue so a burst is serialised and a newer reply
-   * for the same agent replaces an unstarted older one. Keyed by turn so a
-   * re-render never replays audio the user already heard.
-   */
-  const spokenTurnsRef = useRef<Set<string>>(new Set());
-  const autoSpeakRef = useRef<AutoSpeakQueue | null>(null);
+  // Clear the speaking-turn marker as soon as the controller leaves the active
+  // phases, so the chat highlight and companion subtitle disappear on stop/done.
+  useEffect(() => {
+    if (speakState.phase === 'playing' || speakState.phase === 'processing') return;
+    if (speakingTurnRef.current !== null) {
+      speakingTurnRef.current = null;
+      setSpeakingTurnId(null);
+    }
+  }, [speakState.phase]);
   const latestSpeakTargetRef = useRef<{ agentId: string | null; ve: string | null }>({
     agentId: null,
     ve: null,
@@ -381,41 +471,53 @@ export function VoiceLayout({
   };
   const latestInterruptPolicyRef = useRef<VoiceInterruptPolicy>(voiceInterruptPolicy);
   latestInterruptPolicyRef.current = voiceInterruptPolicy;
-  if (autoSpeakRef.current === null) {
-    autoSpeakRef.current = createAutoSpeakQueue({
-      createController: (agentId) => {
-        if (typeof chat.createSpeakTurn !== 'function') {
-          return { speak: async () => undefined, cancel: () => undefined };
-        }
-        const target = latestSpeakTargetRef.current;
-        return chat.createSpeakTurn({
-          agentId,
-          virtualAgentId: target?.ve ?? null,
-          fallbackModelId: speakFallback?.modelId ?? null,
-          fallbackVoiceId: speakFallback?.voiceId ?? null,
-          fallbackVoiceSampleRef: speakFallback?.voiceSampleRef ?? null,
-          fallbackVoiceSampleTranscript: speakFallback?.voiceSampleTranscript ?? null,
-        });
-      },
-      getInterruptPolicy: () => latestInterruptPolicyRef.current,
-    });
-  }
-  useEffect(() => {
-    const queue = autoSpeakRef.current;
-    return () => {
-      queue?.reset();
-    };
-  }, []);
-  useEffect(() => {
-    if (!autoVoice || streaming) return;
-    if (typeof chat.createSpeakTurn !== 'function') return;
-    const last = [...turns].reverse().find((t) => t.role === 'assistant' && t.text?.trim());
-    if (!last) return;
-    const key = spokenTurnKey(last);
-    if (spokenTurnsRef.current.has(key)) return;
-    spokenTurnsRef.current.add(key);
-    autoSpeakRef.current?.speak(last.text.trim(), contact?.agentId || contact?.id || null);
-  }, [autoVoice, streaming, turns, chat, contact?.agentId, contact?.id]);
+  /**
+   * Auto-voice: event-driven and streaming-aware. The hook speaks completed
+   * sentences as they arrive (not only after the stream finishes), reports the
+   * speaking state to the shared store so the conversation list and companion
+   * window stay in sync, and cancels playback when auto-voice is turned off.
+   */
+  const autoSpeakRail = useAutoSpeak({
+    conversationId: conversationId ?? null,
+    agentId: contact?.agentId || contact?.id || null,
+    createController: (agentId) => {
+      if (typeof chat.createSpeakTurn !== 'function') {
+        return { speak: async () => undefined, cancel: () => undefined };
+      }
+      const target = latestSpeakTargetRef.current;
+      return chat.createSpeakTurn({
+        agentId,
+        virtualAgentId: target?.ve ?? null,
+        fallbackModelId: speakFallback?.modelId ?? null,
+        fallbackVoiceId: speakFallback?.voiceId ?? null,
+        fallbackVoiceSampleRef: speakFallback?.voiceSampleRef ?? null,
+        fallbackVoiceSampleTranscript: speakFallback?.voiceSampleTranscript ?? null,
+        // Auto-spoken replies must drive the avatar's lip-sync too — the
+        // manual Speak button already did, but the auto-voice path did not.
+        // Scope to the bound agent so a second agent's stream cannot animate
+        // this avatar.
+        onPlaybackStream: (stream, ctx) => {
+          const bound = boundAgentIdRef.current;
+          // Drop BOTH start and stop events from a non-bound agent: a foreign
+          // agent's stop must not clear this avatar's lip-sync.
+          if (bound && agentId && agentId !== bound) return;
+          emitPlaybackRef.current(stream, {
+            agentId: agentId ?? bound,
+            conversationId: chat.getState().conversationId,
+            audioContext: ctx,
+            source: 'tts',
+          });
+        },
+      });
+    },
+    getInterruptPolicy: () => latestInterruptPolicyRef.current,
+    turns,
+    streaming: Boolean(streaming),
+    autoVoice: effectiveAutoVoice,
+    enabled: autoSpeak,
+    idleTimeoutMs,
+    chunkingConfig,
+  });
   // A user send barges in on speech per the policy. Detect the newest user turn
   // (keyed by turn id) so a new *assistant* reply never triggers an interrupt.
   const lastUserTurnRef = useRef<string | null>(null);
@@ -425,9 +527,9 @@ export function VoiceLayout({
     if (key && key !== lastUserTurnRef.current) {
       const hadPrevious = lastUserTurnRef.current !== null;
       lastUserTurnRef.current = key;
-      if (hadPrevious) autoSpeakRef.current?.interrupt();
+      if (hadPrevious) autoSpeakRail.interrupt();
     }
-  }, [turns]);
+  }, [turns, autoSpeakRail]);
 
   const startCall = useCallback(async () => {
     if (!captureEnabled) {
@@ -565,6 +667,110 @@ export function VoiceLayout({
     }
   }, [notice, surface.errorMessage, surface.muted, surface.status, voiceMode]);
 
+  // Report the speaking state to the host. Combines the manual Speak button's
+  // controller with the auto-voice queue so a host (companion window) sees one
+  // speaking indicator regardless of which rail started the utterance. Same
+  // change-gated, ref-based pattern as `onVoiceState` so a host can set state
+  // from it without a render loop.
+  const onSpeakStateRef = useRef(onSpeakState);
+  onSpeakStateRef.current = onSpeakState;
+  const lastSpeakReport = useRef<string | null>(null);
+  const manualSpeaking = speakState.phase === 'playing' || speakState.phase === 'processing';
+  const speaking = manualSpeaking || autoSpeakRail.speaking;
+  const speakingText = manualSpeaking ? speakState.text : autoSpeakRail.speakingText;
+  const speakingTurn = manualSpeaking ? speakingTurnId : autoSpeakRail.speakingTurnId;
+  const speakingPhase: import('@nexus/chat-core').SpeakTurnPhase = manualSpeaking
+    ? speakState.phase
+    : autoSpeakRail.speaking
+      ? 'playing'
+      : 'idle';
+  // A sibling window (the main chat) may be the one playing. Mirror its audio
+  // muted here so the avatar lip-syncs to the same source the user hears.
+  useEffect(() => {
+    if (!mirrorPlayback || !conversationId) return;
+    if (speaking) return; // this surface owns playback
+    const url = voiceActivity.audioUrl;
+    if (!url) return;
+    let cancelled = false;
+    let audio: HTMLAudioElement | null = null;
+    let ctx: AudioContext | null = null;
+    void (async () => {
+      try {
+        const g = globalThis as unknown as {
+          AudioContext?: typeof AudioContext;
+          webkitAudioContext?: typeof AudioContext;
+        };
+        const Ctor = g.AudioContext ?? g.webkitAudioContext;
+        if (!Ctor) return;
+        ctx = new Ctor();
+        audio = new Audio(url);
+        audio.muted = true;
+        const src = ctx.createMediaElementSource(audio);
+        const dest = ctx.createMediaStreamDestination();
+        src.connect(dest);
+        src.connect(ctx.destination);
+        await audio.play();
+        if (cancelled) return;
+        setPlaybackStream(dest.stream);
+        setAudioContext(ctx);
+      } catch {
+        /* autoplay / worklet failure */
+      }
+    })();
+    return () => {
+      cancelled = true;
+      try {
+        audio?.pause();
+      } catch {
+        /* ignore */
+      }
+      try {
+        void ctx?.close();
+      } catch {
+        /* ignore */
+      }
+      setPlaybackStream(null);
+      setAudioContext(null);
+    };
+  }, [mirrorPlayback, conversationId, speaking, voiceActivity.audioUrl]);
+  useEffect(() => {
+    const signature = `${speaking}|${speakingPhase}|${speakingText ?? ''}|${speakingTurn ?? ''}`;
+    if (signature === lastSpeakReport.current) return;
+    lastSpeakReport.current = signature;
+    onSpeakStateRef.current?.({
+      speaking,
+      text: speakingText,
+      turnId: speakingTurn,
+      phase: speakingPhase,
+    });
+    // Mirror the speaking state into the shared store so the conversation list
+    // and every other window can show a live mic without polling the surface.
+    // The auto rail reports itself through `useAutoSpeak`; this surface only
+    // reports the manual Speak button, so the two rails cannot clear each other.
+    if (conversationId) {
+      if (manualSpeaking && speakingTurn) {
+        voiceActivityStore.speakingStart(conversationId, speakingTurn, speakState.text ?? '', {
+          agentId: boundAgentIdRef.current || null,
+          source: 'manual',
+        });
+      } else if (!manualSpeaking) {
+        voiceActivityStore.speakingEnd(conversationId, { source: 'manual' });
+      }
+    }
+  }, [speaking, speakingPhase, speakingText, speakingTurn, conversationId, manualSpeaking, speakState.text]);
+
+  // React to a cancel request from another window (or the conversation list).
+  // The auto-voice queue cancels itself via the hook; this only stops the
+  // manual Speak button's controller.
+  useEffect(() => {
+    if (!conversationId) return;
+    const unsubscribe = voiceActivityStore.subscribe((event) => {
+      if (event.type !== 'cancel-speech' || event.conversationId !== conversationId) return;
+      void speakRef.current?.cancel();
+    });
+    return unsubscribe;
+  }, [conversationId]);
+
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (!dragging.current) return;
@@ -605,7 +811,7 @@ export function VoiceLayout({
   const avatarPane = (
     <div className="nexus-chat__voice-avatar" style={{ flex: 1, minHeight: 0 }}>
       {avatarSlot ||
-        (showAvatar ? (
+        (vrmEnabled && showAvatar ? (
           <VoiceAvatarCanvas
             presence={presence}
             playbackStream={playbackStream}
@@ -738,6 +944,7 @@ export function VoiceLayout({
           phase (Preparing… / Stop / Replay) and never silently no-ops. Still
           `aria-disabled` (not native `disabled`) so a click explains why nothing
           can be spoken yet. */}
+      {ttsEnabled ? (
       <button
         type="button"
         className={`nexus-chat__icon-btn nexus-chat__icon-btn--label${
@@ -768,6 +975,8 @@ export function VoiceLayout({
             return;
           }
           setNotice(null);
+          speakingTurnRef.current = lastAssistantTurn.id;
+          setSpeakingTurnId(lastAssistantTurn.id);
           void speak.speak(lastAssistantTurn.text);
         }}
       >
@@ -782,24 +991,28 @@ export function VoiceLayout({
                 : 'Speak (TTS)'}
         </span>
       </button>
+      ) : null}
       {/*
         Auto-voice: a persistent toggle over the same store the composer uses, so
         a reply is spoken on arrival without a click. It turns the *speak*
         behaviour on; the manual button above stays available for one-offs.
       */}
+      {ttsEnabled ? (
       <button
         type="button"
-        className={`nexus-chat__icon-btn nexus-chat__icon-btn--label${autoVoice ? ' is-on' : ''}`}
-        aria-pressed={autoVoice}
-        title={autoVoice ? 'Auto voice: on' : 'Auto voice: off'}
+        className={`nexus-chat__icon-btn nexus-chat__icon-btn--label nexus-chat__icon-btn--auto-voice${effectiveAutoVoice ? ' is-on' : ''}${autoSpeakRail.speaking ? ' is-speaking' : ''}${effectiveAutoVoice && autoSpeakRail.standby ? ' is-standby' : ''}`}
+        aria-pressed={effectiveAutoVoice}
+        title={effectiveAutoVoice ? 'Auto voice: on' : 'Auto voice: off'}
         onClick={() => {
-          autoSpeakRef.current?.interrupt();
-          onToggleAutoVoice?.();
+          // Turning auto-voice off must stop whatever is playing right now.
+          if (effectiveAutoVoice) autoSpeakRail.cancel();
+          handleToggleAutoVoice();
         }}
       >
         <IconSpeaker />
-        <span className="nexus-chat__icon-btn-label">Auto</span>
+        <span className="nexus-chat__icon-btn-label">Auto voice</span>
       </button>
+      ) : null}
       {/*
         Mute/Pause use `aria-disabled` rather than the native `disabled`
         attribute: a native-disabled button swallows the click, so the user gets
@@ -871,11 +1084,36 @@ export function VoiceLayout({
     );
   }
 
+  // Live subtitle strip: the text currently being spoken, shown over the avatar
+  // so the companion window has a readable transcript without opening the chat.
+  // Prefer this surface's own queue, then fall back to the shared store's current
+  // chunk — the main window may be the one playing, and the companion must still
+  // subtitle the chunk it is hearing.
+  const subtitleText = speakingText ?? voiceActivity.text;
+  const subtitleSpeaking = speaking || voiceActivity.speaking;
+  const subtitle =
+    subtitleSpeaking && subtitleText ? (
+      <div className="nexus-chat__voice-subtitle" aria-live="polite">
+        {subtitleText}
+      </div>
+    ) : null;
+  const threadProps = {
+    speakingTurnId: speakingTurn,
+    autoVoice: effectiveAutoVoice,
+    onCancelSpeak: () => {
+      void speakRef.current?.cancel();
+      autoSpeakRail.cancel();
+    },
+    onToggleAutoVoice: handleToggleAutoVoice,
+    onOpenVoiceSettings,
+  };
+
   if (modeState.layout === 'avatar') {
     return (
       <div className="nexus-chat__voice nexus-chat__voice--avatar-only">
-        <div className="nexus-chat__voice-pane">
+        <div className="nexus-chat__voice-pane" style={{ position: 'relative' }}>
           {avatarPane}
+          {subtitle}
           {controls}
           {statusLine}
         </div>
@@ -888,7 +1126,7 @@ export function VoiceLayout({
       <div className="nexus-chat__voice nexus-chat__voice--transcript-only">
         <div className="nexus-chat__voice-pane">
           {controls}
-          <ThreadView turns={turns} streaming={streaming} empty="Transcript will appear here." />
+          <ThreadView turns={turns} streaming={streaming} empty="Transcript will appear here." {...threadProps} />
         </div>
       </div>
     );
@@ -901,8 +1139,9 @@ export function VoiceLayout({
       className={`nexus-chat__voice${splitAxis === 'horizontal' ? ' nexus-chat__voice--hsplit' : ''}`}
       style={{ ['--nx-voice-split' as string]: `${splitPct}%` }}
     >
-      <div className="nexus-chat__voice-pane">
+      <div className="nexus-chat__voice-pane" style={{ position: 'relative' }}>
         {avatarPane}
+        {subtitle}
         {controls}
         {statusLine}
       </div>
@@ -914,7 +1153,7 @@ export function VoiceLayout({
         aria-hidden
       />
       <div className="nexus-chat__voice-pane">
-        <ThreadView turns={turns} streaming={streaming} empty="Transcript will appear here." />
+        <ThreadView turns={turns} streaming={streaming} empty="Transcript will appear here." {...threadProps} />
       </div>
     </div>
   );

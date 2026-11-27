@@ -127,3 +127,24 @@ export {
   type SpeakTurnPhase,
   type SpeakTurnState,
 } from './speak-turn.js';
+export {
+  VoiceActivityStore,
+  voiceActivityStore,
+  hashContent,
+  VOICE_MEMORY_TTL_MS,
+  type VoiceActivityEvent,
+  type VoiceActivityListener,
+  type VoiceActivitySource,
+  type VoiceActivityState,
+  type VoiceChunkState,
+} from './voice-activity-store.js';
+export {
+  splitSpeechChunks,
+  nextSpeechChunk,
+  DEFAULT_SPEECH_CHUNKING_CONFIG,
+  type SpeechChunk,
+  type SpeechChunkKind,
+  type SpeechCutRule,
+  type SpeechChunkingConfig,
+} from './speech-chunker.js';
+export { lastSentenceBoundary } from './streaming-speech.js';

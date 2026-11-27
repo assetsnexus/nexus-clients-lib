@@ -102,6 +102,7 @@ describe('createContactThreadApi', () => {
                   virtualEmployeeId: 've-1',
                   status: 'active',
                   lastActivityAt: '2026-01-02T00:00:00.000Z',
+                  lastModelId: 'static:deepseek/deepseek-v4.1-flash',
                 },
                 {
                   conversationId: 'older',
@@ -123,7 +124,11 @@ describe('createContactThreadApi', () => {
       type: 'agent',
       virtualEmployeeId: 've-1',
     });
-    expect(result).toEqual({ conversationId: 'existing', created: false });
+    expect(result).toEqual({
+      conversationId: 'existing',
+      created: false,
+      lastModelId: 'static:deepseek/deepseek-v4.1-flash',
+    });
     expect(sent.some((e) => e.command === 'anx.communicate.conversations.create')).toBe(false);
   });
 
@@ -235,7 +240,7 @@ describe('createContactThreadApi', () => {
       { id: 've-1', name: 'Ada', type: 'agent', virtualEmployeeId: 've-1' },
       { createIfMissing: false },
     );
-    expect(result).toEqual({ conversationId: 'shared-thread', created: false });
+    expect(result).toEqual({ conversationId: 'shared-thread', created: false, lastModelId: null });
   });
 
   it('resetConversation archives current then creates a new conversation', async () => {

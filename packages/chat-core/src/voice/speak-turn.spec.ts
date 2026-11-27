@@ -262,6 +262,72 @@ describe('createSpeakTurnController', () => {  afterEach(() => {
     ctrl.dispose();
   });
 
+  it('synthesises a different text instead of replaying the cached audio', async () => {
+    const send = vi.fn(async () => ({
+      ok: true,
+      data: {
+        agentId: 'a1',
+        canSetVoiceSample: true,
+        effectiveTtsModelId: 'tts-1',
+        effectiveVoicePreset: 'alloy',
+      },
+    }));
+    vi.mocked(createAndPollTts)
+      .mockResolvedValueOnce({
+        ok: true,
+        audioUrl: 'https://example/first.mp3',
+        workloadId: 'w1',
+      } as never)
+      .mockResolvedValueOnce({
+        ok: true,
+        audioUrl: 'https://example/second.mp3',
+        workloadId: 'w2',
+      } as never);
+    vi.mocked(playAudioUrl).mockImplementation(async () => makeAudioEl());
+
+    const ctrl = createSpeakTurnController({
+      client: { send },
+      agentId: 'a1',
+      fallbackModelId: 'fallback',
+    });
+    await ctrl.speak('first chunk');
+    await ctrl.speak('second chunk');
+    expect(createAndPollTts).toHaveBeenCalledTimes(2);
+    expect(ctrl.getState().audioUrl).toBe('https://example/second.mp3');
+    ctrl.dispose();
+  });
+
+  it('prepare synthesises without playing; playPrepared plays it', async () => {
+    const send = vi.fn(async () => ({
+      ok: true,
+      data: {
+        agentId: 'a1',
+        canSetVoiceSample: true,
+        effectiveTtsModelId: 'tts-1',
+        effectiveVoicePreset: 'alloy',
+      },
+    }));
+    vi.mocked(createAndPollTts).mockResolvedValue({
+      ok: true,
+      audioUrl: 'https://example/prepared.mp3',
+      workloadId: 'w7',
+    } as never);
+    vi.mocked(playAudioUrl).mockImplementation(async () => makeAudioEl());
+
+    const ctrl = createSpeakTurnController({
+      client: { send },
+      agentId: 'a1',
+      fallbackModelId: 'fallback',
+    });
+    const prepared = await ctrl.prepare('hello');
+    expect(prepared?.audioUrl).toBe('https://example/prepared.mp3');
+    expect(playAudioUrl).not.toHaveBeenCalled();
+
+    await ctrl.playPrepared(prepared!.audioUrl);
+    expect(playAudioUrl).toHaveBeenCalledWith('https://example/prepared.mp3');
+    ctrl.dispose();
+  });
+
   it('passes contact voice sample to createAndPollTts', async () => {
     const send = vi.fn(async () => ({
       ok: true,

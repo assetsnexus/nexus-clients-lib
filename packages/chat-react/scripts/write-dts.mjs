@@ -290,6 +290,47 @@ export declare function createAutoSpeakQueue(deps: {
   createController: (agentId: string | null) => AutoSpeakController;
   getInterruptPolicy?: () => VoiceInterruptPolicy;
 }): AutoSpeakQueue;
+
+/**
+ * Per-conversation voice activity: the event rail that keeps the conversation
+ * list, the chat surface and companion windows in sync about auto-voice and
+ * who is speaking. TTS is optional — a host that never enables it sees no
+ * events and every consumer degrades to "no voice".
+ */
+export type VoiceActivityState = {
+  conversationId: string;
+  autoVoice: boolean;
+  speaking: boolean;
+  turnId: string | null;
+  text: string | null;
+};
+export type VoiceActivityEvent =
+  | { type: 'auto-voice-toggle'; conversationId: string; enabled: boolean }
+  | { type: 'speaking-start'; conversationId: string; turnId: string; text: string }
+  | { type: 'speaking-end'; conversationId: string }
+  | { type: 'cancel-speech'; conversationId: string };
+export type VoiceActivityListener = (event: VoiceActivityEvent) => void;
+export declare class VoiceActivityStore {
+  subscribe(listener: VoiceActivityListener): () => void;
+  getState(conversationId: string): VoiceActivityState;
+  emit(event: VoiceActivityEvent): void;
+  setAutoVoice(conversationId: string, enabled: boolean): void;
+  speakingStart(conversationId: string, turnId: string, text: string): void;
+  speakingEnd(conversationId: string): void;
+  cancelSpeech(conversationId: string): void;
+  reset(): void;
+  close(): void;
+}
+export declare const voiceActivityStore: VoiceActivityStore;
+export declare function useVoiceActivity(
+  conversationId: string | null | undefined,
+  store?: VoiceActivityStore,
+): VoiceActivityState;
+export declare const VoiceActivityIcon: ComponentType<{
+  conversationId: string;
+  title?: string;
+  store?: VoiceActivityStore;
+}>;
 `;
 
 writeFileSync(join(dir, 'index.d.ts'), dts);

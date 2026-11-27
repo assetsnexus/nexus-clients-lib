@@ -11,6 +11,29 @@
   border-radius: 0;
 }
 
+/*
+ * Theme defaults live on `:root` so a surface that is NOT wrapped in
+ * `.nexus-chat` still resolves them. The companion window renders `VoiceLayout`
+ * directly (no `.nexus-chat` ancestor), and without these defaults every
+ * `var(--nx-chat-muted)` / `var(--nx-chat-border)` fell back to the browser's
+ * `canvastext` — an almost-white border and label on the dark companion shell.
+ * `.nexus-chat` re-declares the same values, so a host that themes the chat
+ * subtree keeps working.
+ */
+:root {
+  --nx-chat-bg: #0f1117;
+  --nx-chat-surface: #1a1d27;
+  --nx-chat-text: #e8eaef;
+  --nx-chat-muted: #8b919e;
+  --nx-chat-accent: #5b8def;
+  --nx-chat-border: #2a2f3d;
+  --nx-chat-font: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  --nx-chat-font-size: 14px;
+  --nx-chat-radius: 10px;
+  --nx-chat-gap: 10px;
+  --nx-chat-pad: 12px;
+}
+
 .nexus-chat {
   --nx-chat-bg: #0f1117;
   --nx-chat-surface: #1a1d27;
@@ -307,6 +330,122 @@
   color: var(--nx-chat-accent);
 }
 
+/*
+ * The turn currently being spoken. Highlighted with a ring + tint so it reads
+ * as "live" without changing its box metrics — a padding/height change would
+ * shift the transcript under the reader's cursor.
+ */
+.nexus-chat__turn--speaking {
+  background: color-mix(in srgb, var(--nx-chat-accent) 12%, var(--nx-chat-surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nx-chat-accent) 55%, transparent);
+}
+
+/*
+ * Compact controls pinned to the top-right of the speaking turn. Absolutely
+ * positioned so showing/hiding them never reflows the message.
+ */
+.nexus-chat__speaking-controls {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--nx-chat-surface) 80%, transparent);
+  border: 1px solid var(--nx-chat-border);
+}
+
+.nexus-chat__speaking-controls button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--nx-chat-text);
+  border-radius: 3px;
+}
+
+.nexus-chat__speaking-controls button:hover {
+  background: color-mix(in srgb, var(--nx-chat-accent) 18%, transparent);
+}
+
+/*
+ * Per-conversation voice affordance in the conversation list. Muted when TTS is
+ * off, tinted when auto-voice is on, and animated while the agent is speaking.
+ */
+.nexus-chat__voice-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--nx-chat-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.nexus-chat__voice-icon.is-on {
+  opacity: 0.9;
+  color: #4ade80;
+}
+.nexus-chat__voice-icon.is-speaking {
+  opacity: 1;
+  color: #4ade80;
+  animation: nx-chat-voice-pulse 1.1s ease-in-out infinite;
+}
+.nexus-chat__voice-icon:hover {
+  background: color-mix(in srgb, #4ade80 16%, transparent);
+}
+
+/*
+ * Chunk progress for the speaking turn: one bar per TTS chunk, grey while
+ * queued, green while playing, faded green once done. Purely visual, so it
+ * never reflows the message text.
+ */
+.nexus-chat__chunk-progress {
+  display: flex;
+  gap: 3px;
+  margin-top: 6px;
+}
+.nexus-chat__chunk-dot {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--nx-chat-muted) 35%, transparent);
+}
+.nexus-chat__chunk-dot.is-playing {
+  background: #4ade80;
+}
+.nexus-chat__chunk-dot.is-done {
+  background: color-mix(in srgb, #4ade80 45%, transparent);
+}
+
+/* Live subtitle strip over the avatar in the companion window. */
+.nexus-chat__voice-subtitle {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: none;
+  max-height: 40%;
+  overflow: hidden;
+}
+
 @keyframes nx-chat-blink {
   50% {
     opacity: 0;
@@ -579,6 +718,40 @@
   color: var(--nx-chat-accent);
   border-color: color-mix(in srgb, var(--nx-chat-accent) 40%, transparent);
   background: color-mix(in srgb, var(--nx-chat-accent) 14%, transparent);
+}
+
+/*
+ * Auto-voice is a distinct, always-recognisable control: green when on (not the
+ * generic accent blue) and pulsing while the agent is actually speaking, so the
+ * same button reads identically in the chat composer and the companion window.
+ */
+.nexus-chat__icon-btn--auto-voice.is-on {
+  color: #4ade80;
+  border-color: color-mix(in srgb, #4ade80 45%, transparent);
+  background: color-mix(in srgb, #4ade80 14%, transparent);
+}
+.nexus-chat__icon-btn--auto-voice.is-speaking {
+  animation: nx-chat-voice-pulse 1.1s ease-in-out infinite;
+}
+/* Idle standby: auto-voice is armed but soft-disabled until the next local turn.
+ * Distinct from "off" (plain muted) and "on" (solid green): a dimmed green
+ * dashed border reads as "armed, waiting". */
+.nexus-chat__icon-btn--auto-voice.is-standby {
+  color: color-mix(in srgb, #4ade80 55%, var(--nx-chat-muted));
+  border-style: dashed;
+  border-color: color-mix(in srgb, #4ade80 35%, transparent);
+  background: transparent;
+  animation: none;
+  opacity: 0.85;
+}
+@keyframes nx-chat-voice-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, #4ade80 55%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, #4ade80 0%, transparent);
+  }
 }
 
 /* Text-scale stepper: wider than a square icon button, since the label is text. */
@@ -948,7 +1121,8 @@
 .nexus-chat-model-picker {
   position: relative;
   min-width: 12rem;
-  max-width: 22rem;
+  /* Grow to fit the name + hosting/price/IQ columns; cap at the viewport. */
+  max-width: min(34rem, 100%);
 }
 .nexus-chat-model-picker-trigger {
   display: inline-flex;
@@ -979,7 +1153,7 @@
 }
 .nexus-chat-model-picker-trigger-meta {
   display: inline-flex;
-  gap: 0.28rem;
+  gap: 0.4rem;
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
   font-size: 0.68rem;
@@ -1074,7 +1248,7 @@
 /* Table-ish row: name grows, then IQ / hosting / price columns stay aligned. */
 .nexus-chat-model-picker-row > .nexus-chat-model-picker-name {
   flex: 1 1 auto;
-  min-width: 10rem;
+  min-width: 8rem;
 }
 .nexus-chat-model-col {
   flex-shrink: 0;
@@ -1083,17 +1257,19 @@
   justify-content: flex-end;
 }
 .nexus-chat-model-col-hosting {
-  width: 5.5rem;
+  width: 5rem;
   justify-content: flex-end;
 }
 .nexus-chat-model-col-intel {
-  width: 3.25rem;
+  width: 3rem;
   justify-content: center;
 }
+/* Two In/Out chips need ~11rem; a narrower column made them overflow into the
+ * IQ badge (the "In $0.05/MOut $0.57/M" overlap). */
 .nexus-chat-model-col-price,
 .nexus-chat-model-price-col {
-  width: 7.6rem;
-  gap: 0.15rem;
+  width: 11rem;
+  gap: 0.3rem;
   flex-wrap: nowrap;
   justify-content: flex-end;
 }
@@ -1258,6 +1434,36 @@
   font-size: 0.62rem;
   color: var(--nx-chat-muted);
   border-top: 1px solid var(--nx-chat-border);
+}
+
+/*
+ * Narrow viewports: the fixed desktop column widths (hosting + IQ + two price
+ * chips) do not fit. Shrink the columns and let the price chips wrap instead of
+ * overflowing into the IQ badge.
+ */
+@media (max-width: 640px) {
+  .nexus-chat-model-picker {
+    max-width: 100%;
+  }
+  .nexus-chat-model-picker-trigger-meta {
+    gap: 0.25rem;
+  }
+  .nexus-chat-model-picker-row > .nexus-chat-model-picker-name {
+    min-width: 6rem;
+  }
+  .nexus-chat-model-col-hosting {
+    width: 3.5rem;
+  }
+  .nexus-chat-model-col-intel {
+    width: 2.5rem;
+  }
+  .nexus-chat-model-col-price,
+  .nexus-chat-model-price-col {
+    width: auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    row-gap: 0.15rem;
+  }
 }
 
 .nexus-chat__model-picker {
@@ -3345,6 +3551,15 @@
 
 .nexus-chat__model-row .nexus-chat-model-picker {
   flex: 1 1 180px;
+}
+
+/* Per-conversation cost (LLM + speech) at the end of the model row. */
+.nexus-chat__model-row-cost {
+  margin-left: auto;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--nx-chat-muted);
+  white-space: nowrap;
 }
 
 .nexus-chat--column .nexus-chat__column-thread {

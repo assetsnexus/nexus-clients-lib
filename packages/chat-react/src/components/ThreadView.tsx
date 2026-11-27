@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { ChatTurn, IoDescriptor, NexusChat } from '@nexus/chat-core';
 import { isPostedFromVoice, isVoiceBubble } from '@nexus/chat-core';
+import { useVoiceActivity } from '../hooks/useVoiceActivity.js';
 import { CHAT_MARKDOWN_ROOT_CLASS, renderChatMarkdown } from '../markdown.js';
 import { ToolTimeline } from './ToolTimeline.js';
 import type { ViewerFileRef } from '../viewer/load-preview.js';
@@ -33,6 +34,18 @@ export type ThreadViewProps = {
   historyLoadingMore?: boolean;
   /** Fetch the previous page. Fired on scroll-up near the top. */
   onLoadOlder?: () => void;
+  /** The id of the turn currently being spoken (TTS/voice). */
+  speakingTurnId?: string | null;
+  /** Whether auto-voice is enabled. */
+  autoVoice?: boolean;
+  /** Cancel the in-flight speech. */
+  onCancelSpeak?: () => void;
+  /** Toggle auto-voice on/off. */
+  onToggleAutoVoice?: () => void;
+  /** Open the voice configuration surface. */
+  onOpenVoiceSettings?: () => void;
+  /** Show the spoken-chunk progress strip (default true). */
+  chunkHighlight?: boolean;
 };
 
 function attachmentLabel(att: IoDescriptor): string {
@@ -75,8 +88,16 @@ export function ThreadView({
   historyHasMore,
   historyLoadingMore,
   onLoadOlder,
+  speakingTurnId,
+  autoVoice,
+  onCancelSpeak,
+  onToggleAutoVoice,
+  onOpenVoiceSettings,
+  chunkHighlight = true,
 }: ThreadViewProps) {
   const threadRef = useRef<HTMLDivElement>(null);
+  // Chunk progress for the turn being spoken (queued / playing / done).
+  const voiceActivity = useVoiceActivity(conversationId ?? null);
   // Whether the reader is "at" the bottom. Starts true so a freshly-opened
   // conversation (or the first render) lands at the bottom, then follows the
   // reader's own scrolling.
@@ -179,12 +200,36 @@ export function ThreadView({
           !isUser && streaming && turn === turns[turns.length - 1] && !turn.text?.trim();
         const isVoice = isVoiceBubble(turn);
         const isChatOnly = isPostedFromVoice(turn);
+        const isSpeaking = turn.id === speakingTurnId;
         return (
           <div
             key={turn.id}
-            className={`nexus-chat__turn nexus-chat__turn--${isUser ? 'user' : 'assistant'}${isStreamingBubble ? ' nexus-chat__turn--streaming' : ''}${isVoice ? ' nexus-chat__turn--voice' : ''}${isChatOnly ? ' nexus-chat__turn--chat-only' : ''}`}
+            data-turn-id={turn.id}
+            className={`nexus-chat__turn nexus-chat__turn--${isUser ? 'user' : 'assistant'}${isStreamingBubble ? ' nexus-chat__turn--streaming' : ''}${isVoice ? ' nexus-chat__turn--voice' : ''}${isChatOnly ? ' nexus-chat__turn--chat-only' : ''}${isSpeaking ? ' nexus-chat__turn--speaking' : ''}`}
             data-nexus-modality={isVoice ? 'voice' : isChatOnly ? 'chat_only' : undefined}
+            style={isSpeaking ? { position: 'relative' } : undefined}
           >
+            {isSpeaking ? (
+              <div className="nexus-chat__speaking-controls">
+                <button type="button" onClick={onCancelSpeak} title="Stop speaking" aria-label="Stop speaking">
+                  ⏹
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleAutoVoice}
+                  title={autoVoice ? 'Disable auto TTS' : 'Enable auto TTS'}
+                  aria-label={autoVoice ? 'Disable auto TTS' : 'Enable auto TTS'}
+                  aria-pressed={autoVoice ? 'true' : 'false'}
+                >
+                  {autoVoice ? '🔊' : '🔇'}
+                </button>
+                {onOpenVoiceSettings ? (
+                  <button type="button" onClick={onOpenVoiceSettings} title="Voice settings" aria-label="Voice settings">
+                    ⚙️
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             {turn.senderName || isVoice ? (
               <div style={{ fontSize: 11, color: 'var(--nx-chat-muted)', marginBottom: 4 }}>
                 {/* Part D item 29 — a spoken utterance carries the mic marker. */}
@@ -250,6 +295,24 @@ export function ThreadView({
               conversationId={conversationId}
               onOpenFile={onOpenFile}
             />
+            {isSpeaking && chunkHighlight && voiceActivity.chunk ? (
+              <div className="nexus-chat__chunk-progress" aria-hidden>
+                {Array.from({
+                  length: Math.max(voiceActivity.chunk.total, voiceActivity.chunk.index + 1),
+                }).map((_, i) => (
+                  <span
+                    key={i}
+                    className={`nexus-chat__chunk-dot${
+                      i < voiceActivity.chunk!.index
+                        ? ' is-done'
+                        : i === voiceActivity.chunk!.index
+                          ? ' is-playing'
+                          : ' is-queued'
+                    }`}
+                  />
+                ))}
+              </div>
+            ) : null}
             {turn.deliveryStatus === 'failed' && turn.deliveryError ? (
               <div style={{ color: '#e55353', fontSize: 12, marginTop: 6 }}>
                 Send failed: {turn.deliveryError.message}

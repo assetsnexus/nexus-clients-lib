@@ -97,6 +97,7 @@ import {
   type WakeSurfaceStateSnapshot,
   type WakeArtifactFetcherLike,
 } from './voice.js';
+import { voiceActivityStore, hashContent } from './voice/voice-activity-store.js';
 import {
   uploadAttachment as uploadAttachmentViaRegion,
   linkConversationAttachments,
@@ -194,6 +195,7 @@ import {
   type ChatCacheStats,
   type CachedConversationList,
   type CachedThreadSkeleton,
+  type CachedUsageSnapshot,
 } from './session/chat-cache.js';
 
 const lockedOpenInflight = new Map<string, Promise<{ conversationId: string; created: boolean; greetingText?: string | null }>>();
@@ -531,6 +533,27 @@ export {
   type WakeWordSurfaceConfig,
   type WakeArtifactFetcherLike,
 } from './voice/index.js';
+export {
+  VoiceActivityStore,
+  voiceActivityStore,
+  hashContent,
+  VOICE_MEMORY_TTL_MS,
+  type VoiceActivityEvent,
+  type VoiceActivityListener,
+  type VoiceActivitySource,
+  type VoiceActivityState,
+  type VoiceChunkState,
+} from './voice/voice-activity-store.js';
+export {
+  splitSpeechChunks,
+  nextSpeechChunk,
+  DEFAULT_SPEECH_CHUNKING_CONFIG,
+  type SpeechChunk,
+  type SpeechChunkKind,
+  type SpeechCutRule,
+  type SpeechChunkingConfig,
+} from './voice/speech-chunker.js';
+export { lastSentenceBoundary } from './voice/streaming-speech.js';
 export { formatTurnSenderLine, formatTurnTime } from './turn-meta.js';
 export {
   INITIAL_COMPANION_STATE,
@@ -2765,6 +2788,12 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
         hasNewer: false,
       },
     });
+    // Restore the last measured context/cache meter so a reload paints it before
+    // the next turn (same TTL/eviction rail as the skeleton).
+    if (skeleton.usage) {
+      const panel = currentPanel(store.getState());
+      if (panel?.id) applyUsageToPanel(panel.id, skeleton.usage as ChatUsageSnapshot);
+    }
   };
 
   /** Persist the current transcript as a metadata-only skeleton. Best effort. */
@@ -2773,6 +2802,7 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
     try {
       const skeleton = buildThreadSkeleton(conversationId, state.turns, {
         hasMore: state.history?.hasMore ?? false,
+        usage: currentPanel(state)?.usage ?? null,
       });
       await chatCache.putThreadSkeleton({ scope: cacheScope }, skeleton);
     } catch (err) {
@@ -4553,6 +4583,14 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
         return;
       }
       applyUsageToPanel(panel.id, usage);
+      // Persist the meter with the thread cache so a reload restores it.
+      if (panel.conversationId) {
+        void chatCache.putThreadUsage(
+          { scope: cacheScope },
+          panel.conversationId,
+          usage as CachedUsageSnapshot,
+        );
+      }
     },
     uploadAttachment(file, uploadOpts) {
       return uploadAttachmentViaRegion(opts.client, file, uploadOpts);
@@ -5128,6 +5166,15 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
         // The user's IANA zone rides every turn so reminders/wakes resolve in
         // their day. Resolved once per send.
         const clientTimezoneOut = resolveClientTimezone(sendOpts.clientTimezone);
+        // Remember that THIS client sent the user turn, and note local activity
+        // (resets the auto-voice idle standby). A reply whose preceding user turn
+        // was sent from another client must not be autoplayed here.
+        const localConversationId =
+          store.getState().conversationId || conversationId || null;
+        if (localConversationId) {
+          voiceActivityStore.markLocalUserTurn(localConversationId, hashContent(text));
+          voiceActivityStore.noteLocalActivity();
+        }
         const result = (await opts.client.send(command, {
           text: sendOpts.conversationOpen ? '' : text,
           ...(sendOpts.conversationOpen ? { conversationOpen: true } : {}),
@@ -5310,7 +5357,16 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
         }
         if (roomId) store.setState({ lastDispatchSkip: null });
         if (panelId) {
-          applyUsageToPanel(panelId, usageFromData(data));
+          const sendUsage = usageFromData(data);
+          applyUsageToPanel(panelId, sendUsage);
+          const sendConvId = currentPanel(store.getState())?.conversationId;
+          if (sendConvId && sendUsage) {
+            void chatCache.putThreadUsage(
+              { scope: cacheScope },
+              sendConvId,
+              sendUsage as CachedUsageSnapshot,
+            );
+          }
           if (data.spendLimits && typeof data.spendLimits === 'object') {
             mergePanelPatch(panelId, { spendLimits: data.spendLimits as ChatSpendLimitsState });
           }
@@ -5772,6 +5828,15 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
               if (panelId && parsed.type === 'usage') {
                 const turnUsage = turns.find((t) => t.id === assistantId)?.usage || null;
                 applyUsageToPanel(panelId, turnUsage);
+                // Keep the cached context/cache meter fresh for the next reload.
+                const usageConvId = currentPanel(store.getState())?.conversationId;
+                if (usageConvId) {
+                  void chatCache.putThreadUsage(
+                    { scope: cacheScope },
+                    usageConvId,
+                    turnUsage as CachedUsageSnapshot | null,
+                  );
+                }
               }
               if (parsed.type === 'chat_command') {
                 const command = parsed.data && typeof parsed.data === 'object'

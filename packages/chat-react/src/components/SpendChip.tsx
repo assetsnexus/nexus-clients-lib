@@ -8,7 +8,34 @@ export type ContextSpendChipProps = {
   chat: NexusChat;
   client?: CommandClient;
   conversationId?: string | null;
+  /**
+   * TTS/STT spend for this conversation from the host's client-side voice
+   * ledger, in minor units. Merged with the LLM cost so the per-conversation
+   * total includes speech just like chat turns.
+   */
+  voiceCostMinor?: number | null;
+  /** Currency for `voiceCostMinor` (falls back to the LLM usage currency). */
+  voiceCostCurrency?: string | null;
 };
+
+/** Four-decimal money in the subscription currency (speech is often sub-cent). */
+export function formatMinor(minor: number, currency: string | null | undefined): string {
+  const amount = minor / 100;
+  const cur = currency?.trim().toUpperCase() || null;
+  if (cur) {
+    try {
+      return new Intl.NumberFormat(undefined, {
+        style: 'currency',
+        currency: cur,
+        minimumFractionDigits: 4,
+        maximumFractionDigits: 4,
+      }).format(amount);
+    } catch {
+      return `${amount.toFixed(4)} ${cur}`;
+    }
+  }
+  return amount.toFixed(4);
+}
 
 type ElevationRow = {
   elevationId: string;
@@ -35,7 +62,14 @@ type ContextDetails = {
   dispatchBudgetTokens?: number;
 };
 
-export function SpendChip({ panel, chat, client, conversationId }: ContextSpendChipProps) {
+export function SpendChip({
+  panel,
+  chat,
+  client,
+  conversationId,
+  voiceCostMinor,
+  voiceCostCurrency,
+}: ContextSpendChipProps) {
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState<ContextDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
@@ -56,6 +90,12 @@ export function SpendChip({ panel, chat, client, conversationId }: ContextSpendC
   const parts: string[] = [];
   if (pct != null) parts.push(`${pct}%`);
   parts.push(formatContextTokensLabel(tokensUsed, maxTokens));
+  // Per-conversation cost: LLM turns (region) + TTS/STT (host voice ledger).
+  const llmCostMinor = usage?.displayCostMinor ?? usage?.costCents ?? null;
+  const totalCostMinor = (llmCostMinor ?? 0) + (voiceCostMinor ?? 0);
+  if (totalCostMinor > 0) {
+    parts.push(formatMinor(totalCostMinor, usage?.displayCurrency ?? voiceCostCurrency ?? null));
+  }
   if (credits?.availableCents != null) parts.push(`bal ${(credits.availableCents / 100).toFixed(2)}`);
   if (limits?.reached) parts.push('limit reached');
 

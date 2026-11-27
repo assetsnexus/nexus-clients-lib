@@ -73,6 +73,16 @@ export type InboxRow = {
   contactStatus: 'available' | 'away' | 'disabled' | null;
   /** Asset-node presence, when the row is an asset agent. */
   assetPresence: InboxPresence | null;
+  /**
+   * Last model used on this conversation (inference `metadata.modelId`, surfaced
+   * by `conversations.list` as `lastModelId`). Restores the per-agent picker
+   * across restarts without a separate command.
+   */
+  lastModelId: string | null;
+  /** Last picker hosting preference (`metadata.preferredHostingType`). */
+  lastPreferredHostingType: string | null;
+  /** Last reasoning-effort picker value (`metadata.reasoningEffort`). */
+  lastReasoningEffort: string | null;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -279,6 +289,9 @@ export function conversationToRow(
         ? raw.contactStatus
         : null,
     assetPresence: asPresence(raw.assetPresence),
+    lastModelId: textOf(raw, ['lastModelId']) || null,
+    lastPreferredHostingType: textOf(raw, ['lastPreferredHostingType']) || null,
+    lastReasoningEffort: textOf(raw, ['lastReasoningEffort']) || null,
   };
 }
 

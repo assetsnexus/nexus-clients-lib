@@ -6,7 +6,7 @@ export async function openContactThread(
   contactId: string,
   contact?: ChatContact | null,
   opts?: { forceNew?: boolean },
-): Promise<{ conversationId: string | null; created?: boolean }> {
+): Promise<{ conversationId: string | null; created?: boolean; lastModelId?: string | null }> {
   const resolved =
     contact || findChatContact(chat.getState().contacts, contactId) || ({ id: contactId } as ChatContact);
 
@@ -53,7 +53,7 @@ export async function openContactThread(
         // no live generation
       }
     }
-    return { conversationId, created: res.created };
+    return { conversationId, created: res.created, lastModelId: res.lastModelId ?? null };
   }
 
   await chat.streamInit({ contactId: resolved.id });

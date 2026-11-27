@@ -300,6 +300,19 @@ export {
 // Auto-voice preference: shared with the composer's toggle so a host settings
 // screen can read/write the exact same flag (never a second source of truth).
 export { readAutoVoice, writeAutoVoice, spokenTurnKey } from './chrome/auto-voice.js';
+// Per-conversation voice activity: the event rail that keeps the conversation
+// list, the chat surface and companion windows in sync about auto-voice and
+// who is speaking. TTS is optional — a host that never enables it sees no
+// events and every consumer degrades to "no voice".
+export { useVoiceActivity } from './hooks/useVoiceActivity.js';
+export { VoiceActivityIcon } from './components/VoiceActivityIcon.js';
+export {
+  voiceActivityStore,
+  VoiceActivityStore,
+  type VoiceActivityEvent,
+  type VoiceActivityListener,
+  type VoiceActivityState,
+} from '@nexus/chat-core';
 export {
   normalizeVoiceInterruptPolicy,
   shouldStopOnSend,
