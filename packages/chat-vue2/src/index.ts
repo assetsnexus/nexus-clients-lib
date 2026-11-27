@@ -157,6 +157,7 @@ import CallModeChooserModal from './voice/CallModeChooserModal.vue';
 import DialInInstructions from './voice/DialInInstructions.vue';
 import FundingQuickSelect from './panel/FundingQuickSelect.vue';
 import GuestContinue from './panel/GuestContinue.vue';
+import RoutePicker from './panel/RoutePicker.vue';
 
 export {
   NexusChatPanel,
@@ -177,6 +178,7 @@ export {
   DialInInstructions,
   FundingQuickSelect,
   GuestContinue,
+  RoutePicker,
 }
 export {
   MAX_ROOM_ORCHESTRATION_RULES,
@@ -196,6 +198,13 @@ export {
   spendLabelForCurrency,
 } from './panel/labels';
 export type { NexusChatPanelLabels } from './panel/labels';
+export {
+  routeLabel,
+  normalizeRoutes,
+  resolvePin,
+  activeRouteUrl,
+} from './panel/route-picker.util';
+export type { RouteOption } from './panel/route-picker.util';
 
 export function contactsFromChat(chat: {
   getState: () => { contacts: Array<{ id: string; name: string; type: string }> };
