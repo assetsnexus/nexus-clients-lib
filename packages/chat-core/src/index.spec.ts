@@ -2013,3 +2013,89 @@ describe('chat-core', () => {
     expect(chat.getState().pausedCallId).toBeNull();
   });
 });
+
+describe('loadThreadHistory usage hydration', () => {
+  it('paints the last Context/Cache meter from conversations.get without a new turn', async () => {
+    const sent: string[] = [];
+    const chat = createNexusChat({
+      client: {
+        send: async (command: string) => {
+          sent.push(command);
+          if (command === 'anx.communicate.conversations.messages.list') {
+            return {
+              ok: true,
+              data: {
+                messages: [
+                  { id: 'm1', role: 'user', content: 'hi', createdAt: '2026-01-01T00:00:00.000Z' },
+                ],
+                hasMore: false,
+                oldest: null,
+                newest: { messageId: 'm1', createdAt: '2026-01-01T00:00:00.000Z' },
+                hasNewer: false,
+              },
+            };
+          }
+          if (command === 'anx.communicate.conversations.get') {
+            return {
+              ok: true,
+              data: {
+                usage: {
+                  tokensUsed: 2000,
+                  maxContextTokens: 100000,
+                  contextSnapshot: { cacheHitRate: 0.49 },
+                },
+              },
+            };
+          }
+          return { ok: true, data: {} };
+        },
+      },
+      features: { contacts: false, groups: false },
+    });
+
+    const result = await chat.loadThreadHistory('c1');
+
+    expect(result.fetched).toBe(1);
+    expect(sent).toContain('anx.communicate.conversations.get');
+    const panel = chat.getState().panels[chat.getState().activePanelIndex];
+    expect(panel?.usage?.tokensUsed).toBe(2000);
+    expect(panel?.usage?.maxContextTokens).toBe(100000);
+    expect(panel?.usage?.cacheHitRate).toBe(0.49);
+  });
+
+  it('does not paint a meter for a different conversation', async () => {
+    let resolveGet: (value: unknown) => void = () => {};
+    const getPromise = new Promise((resolve) => {
+      resolveGet = resolve;
+    });
+    const chat = createNexusChat({
+      client: {
+        send: async (command: string) => {
+          if (command === 'anx.communicate.conversations.messages.list') {
+            return {
+              ok: true,
+              data: { messages: [], hasMore: false, oldest: null, newest: null, hasNewer: false },
+            };
+          }
+          if (command === 'anx.communicate.conversations.get') {
+            return getPromise;
+          }
+          return { ok: true, data: {} };
+        },
+      },
+      features: { contacts: false, groups: false },
+    });
+
+    const loading = chat.loadThreadHistory('c1');
+    // Wait until c1 is rehydrated, then switch away before the meter resolves.
+    for (let i = 0; i < 100 && chat.getState().panels[0]?.conversationId !== 'c1'; i += 1) {
+      await Promise.resolve();
+    }
+    chat.rehydrateTurns([], { conversationId: 'c2', detachStream: true });
+    resolveGet({ ok: true, data: { usage: { tokensUsed: 999, maxContextTokens: 1000 } } });
+    await loading;
+
+    const panel = chat.getState().panels[chat.getState().activePanelIndex];
+    expect(panel?.usage?.tokensUsed).toBeUndefined();
+  });
+});

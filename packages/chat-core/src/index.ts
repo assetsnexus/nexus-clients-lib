@@ -2813,6 +2813,53 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
     }
   };
 
+  /**
+   * Read the last measured context/cache meter for a conversation from the
+   * existing `conversations.get` payload. The meter is stored on the
+   * conversation (last turn snapshot), so opening a thread — after a reload or
+   * after a turn made on another device — can show Context/Cache without
+   * waiting for a new turn. No new command and no agent context body is stored
+   * client-side; only the small meter is cached with the thread skeleton.
+   */
+  const fetchConversationUsage = async (
+    conversationId: string,
+  ): Promise<ChatUsageSnapshot | null> => {
+    const id = typeof conversationId === 'string' ? conversationId.trim() : '';
+    if (!id) return null;
+    try {
+      const got = await opts.client.send('anx.communicate.conversations.get', {
+        conversationId: id,
+      });
+      if (got && typeof got === 'object' && 'ok' in got && (got as { ok?: boolean }).ok === false) {
+        return null;
+      }
+      const data = unwrapData(got);
+      const rawUsage =
+        data.usage && typeof data.usage === 'object'
+          ? (data.usage as Record<string, unknown>)
+          : null;
+      return rawUsage ? usageFromData(rawUsage) : null;
+    } catch (err) {
+      opts.logger?.warn?.('conversation_usage_fetch_failed', {
+        conversationId: id,
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
+  };
+
+  /** Paint a fetched meter only if the panel still shows that conversation. */
+  const applyConversationUsage = (
+    conversationId: string,
+    usage: ChatUsageSnapshot | null,
+  ) => {
+    if (!usage) return;
+    const panel = currentPanel(store.getState());
+    if (!panel?.id) return;
+    if ((panel.conversationId ?? null) !== conversationId) return;
+    applyUsageToPanel(panel.id, usage);
+  };
+
   const guardLockedChannel = (input: {
     roomId?: string | null;
     conversationId?: string | null;
@@ -4633,6 +4680,11 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
         fromCache = true;
       }
 
+      // Fetch the last measured meter alongside the messages so a reload paints
+      // Context/Cache without waiting for a new turn. The cached skeleton above
+      // already painted any previous value; this refreshes it and covers a turn
+      // made on another device in the same conversation.
+      const usagePromise = fetchConversationUsage(id);
       try {
         const page = await listMessagesPage(
           { send: opts.client.send.bind(opts.client) },
@@ -4650,9 +4702,11 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
             hasNewer: page.hasNewer,
           },
         });
+        applyConversationUsage(id, await usagePromise);
         await persistThreadSkeleton(id);
         return { fromCache, fetched: rows.length };
       } catch (err) {
+        applyConversationUsage(id, await usagePromise);
         opts.logger?.warn?.('thread_history_failed', {
           conversationId: id,
           message: err instanceof Error ? err.message : String(err),

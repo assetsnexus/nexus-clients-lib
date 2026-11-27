@@ -26,22 +26,29 @@ export async function openContactThread(
     const conversationId = res.conversationId || null;
     if (conversationId) {
       try {
-        const messages = await chat.listMessages(conversationId, { limit: 50 });
-        chat.rehydrateTurns(
-          (messages as Array<Record<string, unknown>>).map((m) => ({
-            id: m.id as string | undefined,
-            role: String(m.role || 'assistant'),
-            content: String(m.content ?? m.text ?? ''),
-            toolCalls: Array.isArray(m.toolCalls)
-              ? (m.toolCalls as Array<Record<string, unknown>>)
-              : undefined,
-            attachments: m.attachments as never,
-            createdAt: (m.createdAt as string) || null,
-            senderId: (m.senderId as string) || null,
-            senderName: (m.senderName as string) || null,
-          })),
-          { conversationId, detachStream: true },
-        );
+        // Delegate to the SDK's cache-first loader: it paints the cached
+        // skeleton, fetches the tail, and hydrates the last Context/Cache meter
+        // from `conversations.get` so the header is not blank until a new turn.
+        if (typeof chat.loadThreadHistory === 'function') {
+          await chat.loadThreadHistory(conversationId, { limit: 50 });
+        } else {
+          const messages = await chat.listMessages(conversationId, { limit: 50 });
+          chat.rehydrateTurns(
+            (messages as Array<Record<string, unknown>>).map((m) => ({
+              id: m.id as string | undefined,
+              role: String(m.role || 'assistant'),
+              content: String(m.content ?? m.text ?? ''),
+              toolCalls: Array.isArray(m.toolCalls)
+                ? (m.toolCalls as Array<Record<string, unknown>>)
+                : undefined,
+              attachments: m.attachments as never,
+              createdAt: (m.createdAt as string) || null,
+              senderId: (m.senderId as string) || null,
+              senderName: (m.senderName as string) || null,
+            })),
+            { conversationId, detachStream: true },
+          );
+        }
       } catch {
         chat.rehydrateTurns([], { conversationId, detachStream: true });
       }
