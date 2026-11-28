@@ -74,14 +74,14 @@ describe('ToolTimeline collapsed check-back', () => {
     expect(container.querySelector('.nexus-chat__tool-summary')?.textContent).toContain(
       '2 tools called',
     );
-    const promoted = container.querySelector('.nexus-chat__tool-timeline-promoted');
-    expect(promoted).not.toBeNull();
-    // The card, with its countdown, is rendered (not hidden in the drawer).
-    expect(promoted?.querySelector('.nexus-chat__checkback')).not.toBeNull();
-    expect(promoted?.textContent).toContain('Wait for upload');
+    // A waiting check-back is a pinned run, so it renders inline below the
+    // summary row instead of folding into the collapsed tool list.
+    const card = container.querySelector('.nexus-chat__checkback');
+    expect(card).not.toBeNull();
+    expect(card?.textContent).toContain('Wait for upload');
     // And it sits after the summary button, not before it.
     const summary = container.querySelector('.nexus-chat__tool-summary')!;
-    expect(summary.compareDocumentPosition(promoted!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(summary.compareDocumentPosition(card!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('does not surface a check-back that already fired', () => {
@@ -90,23 +90,23 @@ describe('ToolTimeline collapsed check-back', () => {
       result: { scheduled: true, delaySec: 120, reason: 'Wait for upload', wakeAt: fut(0), wakeUp: true },
     };
     const { container } = mount([successRun(), fired]);
-    expect(container.querySelector('.nexus-chat__tool-timeline-promoted')).toBeNull();
+    expect(container.querySelector('.nexus-chat__checkback')).toBeNull();
   });
 
   it('promotes nothing when there is no check-back at all', () => {
     const { container } = mount([successRun(), successRun()]);
-    expect(container.querySelector('.nexus-chat__tool-timeline-promoted')).toBeNull();
+    expect(container.querySelector('.nexus-chat__checkback')).toBeNull();
   });
 
-  it('drops the promoted card once the user expands the tools', () => {
+  it('renders the check-back once when the user expands the tools', () => {
     const { container } = mount([successRun(), waitingCheckBack()]);
     act(() => {
       (container.querySelector('.nexus-chat__tool-summary') as HTMLButtonElement).dispatchEvent(
         new MouseEvent('click', { bubbles: true }),
       );
     });
-    // Expanded: every row (including the check-back card) renders inline instead.
-    expect(container.querySelector('.nexus-chat__tool-timeline-promoted')).toBeNull();
+    // Expanded: every row (including the check-back card) renders inline, and
+    // there is no duplicate promoted copy.
     const cards = container.querySelectorAll('.nexus-chat__checkback');
     expect(cards.length).toBe(1);
   });
