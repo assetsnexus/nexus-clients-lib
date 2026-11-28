@@ -143,6 +143,7 @@ import NexusChatPanel from './panel/NexusChatPanel.vue';
 import SessionSummaryChips from './panel/SessionSummaryChips.vue';
 import LinkedSubChatBanner from './panel/LinkedSubChatBanner.vue';
 import SpeakTurnWidget from './panel/SpeakTurnWidget.vue';
+import VoiceSettingsDialog from './panel/VoiceSettingsDialog.vue';
 import VoiceInputOverlay from './panel/VoiceInputOverlay.vue';
 import ConversationBillingPopover from './panel/ConversationBillingPopover.vue';
 import GroupRoomLeaveSection from './panel/GroupRoomLeaveSection.vue';
@@ -164,6 +165,7 @@ export {
   SessionSummaryChips,
   LinkedSubChatBanner,
   SpeakTurnWidget,
+  VoiceSettingsDialog,
   VoiceInputOverlay,
   ConversationBillingPopover,
   GroupRoomLeaveSection,

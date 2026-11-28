@@ -87,6 +87,7 @@ export declare const NexusChatPanel: Record<string, unknown>;
 export declare const SessionSummaryChips: Record<string, unknown>;
 export declare const LinkedSubChatBanner: Record<string, unknown>;
 export declare const SpeakTurnWidget: Record<string, unknown>;
+export declare const VoiceSettingsDialog: Record<string, unknown>;
 export declare const VoiceInputOverlay: Record<string, unknown>;
 export declare const ConversationBillingPopover: Record<string, unknown>;
 export declare const GroupRoomLeaveSection: Record<string, unknown>;

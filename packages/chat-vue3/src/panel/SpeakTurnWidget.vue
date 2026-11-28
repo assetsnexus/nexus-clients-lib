@@ -68,6 +68,7 @@
       </button>
       <div v-if="settingsOpen" class="nexus-speak-widget__popover" @click.stop>
         <div class="nexus-speak-widget__popover-title">{{ L.replyVoice }}</div>
+        <p class="nexus-speak-widget__hint">{{ agentDefaultLabel }}</p>
         <template v-if="canConfigureAgent">
           <p class="nexus-speak-widget__hint">
             {{ L.agentVoiceHint }}
@@ -80,6 +81,7 @@
           <label class="nexus-speak-widget__field">
             <span>{{ L.model }}</span>
             <select v-model="draftModelId" class="nexus-speak-widget__select">
+              <option value="">{{ L.useAgentDefault }}</option>
               <option v-for="m in ttsModels" :key="m.id" :value="m.id">
                 {{ modelOptionLabel(m) }}
               </option>
@@ -147,6 +149,14 @@
         <div class="nexus-speak-widget__popover-actions">
           <button
             type="button"
+            class="nexus-btn-link"
+            :disabled="testing || !draftModelId"
+            @click="testVoice"
+          >
+            {{ testing ? L.testingVoice : L.testVoice }}
+          </button>
+          <button
+            type="button"
             class="nexus-btn"
             :disabled="saving || uploadingSample || (!canConfigureAgent && !draftModelId)"
             @click="saveOverride"
@@ -172,6 +182,8 @@
 <script>
 import {
   createSpeakTurnController,
+  createAndPollTts,
+  playAudioUrl,
   listAudioModels,
   listTtsVoices,
   ttsVoicesForPicker,
@@ -184,6 +196,8 @@ import {
 import { DEFAULT_PANEL_LABELS } from './labels';
 
 const VOICE_SAMPLE_MAX_BYTES = 1 * 1024 * 1024;
+/** Short sample read aloud by the Test voice button. */
+const TEST_PHRASE = 'Hi, this is how I sound.';
 
 export default {
   name: 'SpeakTurnWidget',
@@ -223,6 +237,10 @@ export default {
       clearSampleOnSave: false,
       uploadingSample: false,
       canSetVoiceSample: true,
+      /** The contact-tts view loaded when the popover opened (agent default vs override). */
+      contactView: null,
+      testing: false,
+      testAudio: null,
     };
   },
   computed: {
@@ -253,6 +271,21 @@ export default {
       if (this.phase === 'done') return this.L.playAgain;
       if (this.phase === 'needs_setup') return this.L.voiceSettings;
       return this.L.speak;
+    },
+    /** Human label for the model the agent resolves to (override or profile). */
+    effectiveModelLabel() {
+      const id = (this.contactView && this.contactView.effectiveTtsModelId) || this.draftModelId;
+      if (!id) return '';
+      const row = this.ttsModels.find((m) => m.id === id);
+      return (row && (row.displayName || row.id)) || id;
+    },
+    /** One-line explanation of what the agent will use right now. */
+    agentDefaultLabel() {
+      if (this.contactView && this.contactView.ttsModelId) return this.L.usingOverride;
+      if (this.effectiveModelLabel) {
+        return `${this.L.agentDefault}: ${this.effectiveModelLabel}`;
+      }
+      return this.L.subscriptionDefault;
     },
   },
   watch: {
@@ -290,6 +323,7 @@ export default {
   },
   methods: {
     teardown() {
+      this.stopTestAudio();
       if (this.unsubscribe) {
         this.unsubscribe();
         this.unsubscribe = null;
@@ -405,6 +439,7 @@ export default {
     async onGear() {
       if (this.settingsOpen) {
         this.settingsOpen = false;
+        this.stopTestAudio();
         return;
       }
       await this.openSettings();
@@ -424,6 +459,7 @@ export default {
             })
           : null;
         this.canSetVoiceSample = !view || view.canSetVoiceSample !== false;
+        this.contactView = view;
         this.draftModelId =
           (view && view.effectiveTtsModelId) ||
           (this.ttsModels[0] && this.ttsModels[0].id) ||
@@ -498,9 +534,49 @@ export default {
         this.uploadingSample = false;
       }
     },
+    stopTestAudio() {
+      if (!this.testAudio) return;
+      try {
+        this.testAudio.pause();
+        this.testAudio.src = '';
+      } catch (_) {
+        /* ignore */
+      }
+      this.testAudio = null;
+    },
+    async testVoice() {
+      if (!this.commandClient || !this.draftModelId) return;
+      this.stopTestAudio();
+      this.testing = true;
+      this.settingsError = null;
+      try {
+        const result = await createAndPollTts(
+          this.commandClient,
+          {
+            model: this.draftModelId,
+            text: TEST_PHRASE,
+            voice: this.resolvedVoicePreset() || undefined,
+          },
+          { intervalMs: 800, maxAttempts: 60 },
+        );
+        if (!result.ok) {
+          this.settingsError = result.errorMessage || this.L.testVoiceFailed;
+          return;
+        }
+        this.testAudio = await playAudioUrl(result.audioUrl);
+      } catch (err) {
+        this.settingsError = err instanceof Error ? err.message : this.L.testVoiceFailed;
+      } finally {
+        this.testing = false;
+      }
+    },
     async saveOverride() {
       if (!this.commandClient || !this.agentId) return;
-      if (!this.canConfigureAgent && !this.draftModelId) return;
+      // Empty model means "follow the agent profile default" — clear the override.
+      if (!this.canConfigureAgent && !this.draftModelId) {
+        await this.clearOverride();
+        return;
+      }
       this.saving = true;
       this.settingsError = null;
       try {

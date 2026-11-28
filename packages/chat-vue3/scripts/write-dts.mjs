@@ -74,6 +74,7 @@ export declare function ensureToolWidgetStyles(): void;
 export declare const TOOL_WIDGET_CSS: string;
 
 export declare const NexusChatPanel: Record<string, unknown>;
+export declare const VoiceSettingsDialog: Record<string, unknown>;
 export declare const GroupRoomLeaveSection: Record<string, unknown>;
 export declare const RealtimeCallPanel: Record<string, unknown>;
 export declare const ActivePhoneChip: Record<string, unknown>;

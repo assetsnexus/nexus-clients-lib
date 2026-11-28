@@ -204,6 +204,17 @@ export type NexusChatPanelLabels = {
   cancelSpeak?: string;
   voiceSettings?: string;
   replyVoice?: string;
+  agentDefault?: string;
+  usingOverride?: string;
+  subscriptionDefault?: string;
+  useAgentDefault?: string;
+  testVoice?: string;
+  testingVoice?: string;
+  testVoiceFailed?: string;
+  voiceSaved?: string;
+  resetToDefault?: string;
+  close?: string;
+  loading?: string;
   agentVoiceHint?: string;
   agentVoiceSettings?: string;
   model?: string;
@@ -294,6 +305,17 @@ export const DEFAULT_PANEL_LABELS: Required<NexusChatPanelLabels> = {
   cancelSpeak: 'Cancel',
   voiceSettings: 'Voice settings',
   replyVoice: 'Reply voice',
+  agentDefault: 'Agent default',
+  usingOverride: 'Using your custom voice',
+  subscriptionDefault: 'No model pinned; the subscription default is used.',
+  useAgentDefault: 'Use agent default',
+  testVoice: 'Test voice',
+  testingVoice: 'Testing…',
+  testVoiceFailed: 'The voice test failed.',
+  voiceSaved: 'Voice saved.',
+  resetToDefault: 'Reset to the agent default.',
+  close: 'Close',
+  loading: 'Loading…',
   agentVoiceHint: 'Open agent Channels to edit the default reply voice.',
   agentVoiceSettings: 'Agent voice settings',
   model: 'Model',

@@ -143,6 +143,7 @@ export {
 export { default as NexusChatPanel } from './panel/NexusChatPanel.vue';
 export { default as LinkedSubChatBanner } from './panel/LinkedSubChatBanner.vue';
 export { default as SpeakTurnWidget } from './panel/SpeakTurnWidget.vue';
+export { default as VoiceSettingsDialog } from './panel/VoiceSettingsDialog.vue';
 export { default as ConversationBillingPopover } from './panel/ConversationBillingPopover.vue';
 export { default as GroupRoomLeaveSection } from './panel/GroupRoomLeaveSection.vue';
 export {
