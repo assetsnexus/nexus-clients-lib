@@ -124,9 +124,9 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #1a1d27;
-  color: #e8eaef;
-  border-right: 1px solid #2a2f3d;
+  background: var(--nx-chat-surface, #1a1d27);
+  color: var(--nx-chat-text, #e8eaef);
+  border-right: 1px solid var(--nx-chat-border, #2a2f3d);
   box-shadow: 8px 0 24px rgba(0, 0, 0, 0.28);
 }
 
@@ -1187,8 +1187,8 @@
   max-height: min(70vh, 420px);
   border-radius: 0.55rem;
   border: 1px solid #3a4154;
-  background: #1a1d27;
-  color: #e8eaef;
+  background: var(--nx-chat-surface, #1a1d27);
+  color: var(--nx-chat-text, #e8eaef);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
   opacity: 1;
   overflow: hidden;
@@ -1202,7 +1202,7 @@
   font: inherit;
   font-size: 0.8rem;
   background: #12151c;
-  color: #e8eaef;
+  color: var(--nx-chat-text, #e8eaef);
   border: 1px solid #3a4154;
   border-radius: 6px;
   padding: 4px 8px;
@@ -1232,7 +1232,7 @@
   width: 100%;
   border: 0;
   background: transparent;
-  color: #e8eaef;
+  color: var(--nx-chat-text, #e8eaef);
   cursor: pointer;
   text-align: left;
   font-size: 0.78rem;
@@ -1731,23 +1731,23 @@
   width: min(420px, 92vw);
   max-height: min(360px, 52vh);
   overflow: auto;
-  color: var(--nx-chat-text, #e8eaef);
+  color: var(--nx-chat-text, var(--nx-chat-text, #e8eaef));
   /* Solid plate under the surface token. A glass host often sets the
      surface to transparent; the layout effect replaces this with an
      opaque color that still comes from those tokens. */
-  background-color: #1a1d27;
+  background-color: var(--nx-chat-surface, #1a1d27);
   background-image: linear-gradient(
-    var(--nx-chat-surface, #1a1d27),
-    var(--nx-chat-surface, #1a1d27)
+    var(--nx-chat-surface, var(--nx-chat-surface, #1a1d27)),
+    var(--nx-chat-surface, var(--nx-chat-surface, #1a1d27))
   );
-  border: 1px solid var(--nx-chat-border, #2a2f3d);
+  border: 1px solid var(--nx-chat-border, var(--nx-chat-border, #2a2f3d));
   border-radius: var(--nx-chat-radius, 10px);
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--nx-chat-text, #e8eaef) 28%, #1a1d27),
+    0 0 0 1px color-mix(in srgb, var(--nx-chat-text, var(--nx-chat-text, #e8eaef)) 28%, var(--nx-chat-surface, #1a1d27)),
     0 18px 48px rgba(0, 0, 0, 0.48);
   pointer-events: auto;
 }
@@ -1762,7 +1762,7 @@
 }
 
 .nexus-chat .nexus-chat__subagents-overlay .nexus-chat__btn--primary {
-  background: var(--nx-chat-accent, #5b8def);
+  background: var(--nx-chat-accent, var(--nx-chat-accent, #5b8def));
   border-color: transparent;
   color: #fff;
 }
@@ -2048,7 +2048,7 @@
 .nexus-chat__context-panel {
   /* Theme-driven, so the popup is readable on both a dark chat surface and a
      light host (the app passes light glass tokens). Was a hardcoded dark
-     literal (#1a1d27 on #e8eaef), which went dark-on-dark in the light theme. */
+     literal (var(--nx-chat-surface, #1a1d27) on var(--nx-chat-text, #e8eaef)), which went dark-on-dark in the light theme. */
   background: var(--nx-chat-surface);
   color: var(--nx-chat-text);
   border: 1px solid var(--nx-chat-border);
@@ -2119,7 +2119,7 @@
   border-radius: 16px;
   border: 1px solid color-mix(in srgb, #e6a700 55%, var(--nx-chat-border, #d5d8e2));
   background: color-mix(in srgb, #e6a700 10%, #f7f8fb);
-  color: #1a1d27;
+  color: var(--nx-chat-surface, #1a1d27);
   box-shadow: 0 8px 24px rgba(16, 24, 40, 0.08);
 }
 
@@ -2203,7 +2203,7 @@
 .nexus-chat__elevation-dock .nexus-chat__btn {
   border: 1px solid rgba(26, 29, 39, 0.16);
   background: #fff;
-  color: #1a1d27;
+  color: var(--nx-chat-surface, #1a1d27);
 }
 
 .nexus-chat__elevation-dock .nexus-chat__btn--primary {
@@ -3415,7 +3415,7 @@
 .nexus-chat__reasoning input[type='range'] {
   width: 100%;
   margin: 0;
-  accent-color: var(--nx-chat-accent, #5b8def);
+  accent-color: var(--nx-chat-accent, var(--nx-chat-accent, #5b8def));
 }
 
 .nexus-chat__donut-wrap {
@@ -3697,10 +3697,10 @@
 @keyframes nexus-chat-wake-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--nx-chat-accent, #5b8def) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--nx-chat-accent, var(--nx-chat-accent, #5b8def)) 45%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--nx-chat-accent, #5b8def) 0%, transparent);
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--nx-chat-accent, var(--nx-chat-accent, #5b8def)) 0%, transparent);
   }
 }
 
@@ -3730,7 +3730,7 @@
 }
 
 .nexus-chat__chip--warn {
-  border-color: color-mix(in srgb, #d29922 55%, var(--nx-chat-border, #2a2f3d));
+  border-color: color-mix(in srgb, #d29922 55%, var(--nx-chat-border, var(--nx-chat-border, #2a2f3d)));
   color: #e3b341;
 }
 
@@ -4069,7 +4069,7 @@
     scrollbar-width: thin;
     scrollbar-color: var(
         --nx-scrollbar-thumb,
-        color-mix(in srgb, var(--nx-chat-muted, #8b919e) 45%, transparent)
+        color-mix(in srgb, var(--nx-chat-muted, var(--nx-chat-muted, #8b919e)) 45%, transparent)
       )
       var(--nx-scrollbar-track, transparent);
   }
@@ -4077,7 +4077,7 @@
   :is(.nexus-chat *, .nx-scroll):hover {
     scrollbar-color: var(
         --nx-scrollbar-thumb-hover,
-        color-mix(in srgb, var(--nx-chat-accent, #5b8def) 60%, var(--nx-chat-muted, #8b919e))
+        color-mix(in srgb, var(--nx-chat-accent, var(--nx-chat-accent, #5b8def)) 60%, var(--nx-chat-muted, var(--nx-chat-muted, #8b919e)))
       )
       var(--nx-scrollbar-track, transparent);
   }
@@ -4101,7 +4101,7 @@
   :is(.nexus-chat *, .nx-scroll)::-webkit-scrollbar-thumb {
     background: var(
       --nx-scrollbar-thumb,
-      color-mix(in srgb, var(--nx-chat-muted, #8b919e) 45%, transparent)
+      color-mix(in srgb, var(--nx-chat-muted, var(--nx-chat-muted, #8b919e)) 45%, transparent)
     );
     border-radius: var(--nx-scrollbar-radius, 999px);
     /* Transparent border + `padding-box` clip floats the thumb as a pill inside
@@ -4115,7 +4115,7 @@
   :is(.nexus-chat *, .nx-scroll):hover::-webkit-scrollbar-thumb {
     background: var(
       --nx-scrollbar-thumb-hover,
-      color-mix(in srgb, var(--nx-chat-accent, #5b8def) 60%, var(--nx-chat-muted, #8b919e))
+      color-mix(in srgb, var(--nx-chat-accent, var(--nx-chat-accent, #5b8def)) 60%, var(--nx-chat-muted, var(--nx-chat-muted, #8b919e)))
     );
   }
 }
