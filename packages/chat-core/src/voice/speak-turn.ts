@@ -1,4 +1,4 @@
-import { createAndPollTts, playAudioUrl, type TtsPlaybackResult } from './stt-tts.js';
+import { createAndPollTts, listAudioModels, playAudioUrl, type TtsPlaybackResult } from './stt-tts.js';
 
 type SendResult =
   | { ok: true; data?: unknown; kind?: string }
@@ -194,15 +194,33 @@ export const SPEAK_NEEDS_SETUP_MESSAGE = 'Configure a TTS model to speak replies
 
 /** Result of {@link probeSpeakSetup}: whether a speak turn can run, and why. */
 export type SpeakSetupProbe = {
-  /** True when at least one model (contact override or host default) resolves. */
+  /** True when at least one model (contact override, host default, or subscription) resolves. */
   ready: boolean;
   /** The model that would be used, or null. */
   modelId: string | null;
   /** Where the model came from, for the UI to explain the state. */
-  source: 'contact' | 'fallback' | 'none';
+  source: 'contact' | 'fallback' | 'subscription' | 'none';
   /** The contact view when the lookup returned one (null on 404/transport error). */
   contact: ContactTtsView | null;
 };
+
+/**
+ * First runnable TTS model entitled by the caller's subscription.
+ *
+ * A fresh install has no app-default TTS and an agent may not pin one, but the
+ * subscription usually includes TTS models. This is the last-resort fallback so
+ * auto-voice works without extra configuration; it returns null only when the
+ * subscription has no runnable TTS model at all.
+ */
+async function resolveSubscriptionTtsModel(client: CommandClient): Promise<string | null> {
+  try {
+    const models = await listAudioModels(client, 'tts');
+    const model = models.find((m) => m.runnable !== false);
+    return model?.id ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Pre-flight for the Speak button / auto-voice: resolve whether a TTS model is
@@ -229,6 +247,12 @@ export async function probeSpeakSetup(
   }
   const fallback = input.fallbackModelId?.trim() || null;
   if (fallback) return { ready: true, modelId: fallback, source: 'fallback', contact };
+  // No agent pin and no app default: use the subscription's first runnable TTS
+  // model so a fresh install can speak without extra configuration.
+  const subscription = await resolveSubscriptionTtsModel(client);
+  if (subscription) {
+    return { ready: true, modelId: subscription, source: 'subscription', contact };
+  }
   return { ready: false, modelId: null, source: 'none', contact };
 }
 
@@ -392,6 +416,7 @@ export function createSpeakTurnController(opts: {
    * synthesis would otherwise issue one contact-tts lookup per chunk.
    */
   let cachedContactView: ContactTtsView | null | undefined;
+  let cachedSubscriptionModel: string | null | undefined;
   async function resolveVoiceSettings(): Promise<{
     modelId: string | null;
     voice: string | null;
@@ -428,6 +453,19 @@ export function createSpeakTurnController(opts: {
       }
       if (contactView?.effectiveVoiceSampleTranscript) {
         voiceSampleTranscript = contactView.effectiveVoiceSampleTranscript;
+      }
+    }
+    // No agent pin and no app default: fall back to the subscription's first
+    // runnable TTS model (cached once per controller).
+    if (!modelId) {
+      if (cachedSubscriptionModel === undefined) {
+        cachedSubscriptionModel = await resolveSubscriptionTtsModel(opts.client);
+      }
+      if (cachedSubscriptionModel) {
+        modelId = cachedSubscriptionModel;
+        voice = null;
+        voiceSampleRef = null;
+        voiceSampleTranscript = null;
       }
     }
     return { modelId, voice, voiceSampleRef, voiceSampleTranscript };

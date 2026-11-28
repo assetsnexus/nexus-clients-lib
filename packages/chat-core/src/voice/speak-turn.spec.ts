@@ -3,9 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./stt-tts.js', () => ({
   createAndPollTts: vi.fn(),
   playAudioUrl: vi.fn(),
+  listAudioModels: vi.fn(async () => []),
 }));
 
-import { createAndPollTts, playAudioUrl } from './stt-tts.js';
+import { createAndPollTts, listAudioModels, playAudioUrl } from './stt-tts.js';
 import {
   contactTtsNeedsSetup,
   createSpeakTurnController,
@@ -393,6 +394,28 @@ describe('probeSpeakSetup (capability pre-flight)', () => {
     });
     const probe = await probeSpeakSetup({ send }, { agentId: 'a1', fallbackModelId: null });
     expect(probe).toMatchObject({ ready: false, modelId: null, source: 'none' });
+  });
+
+  it('falls back to the subscription TTS model when the agent has none', async () => {
+    vi.mocked(listAudioModels).mockResolvedValue([
+      {
+        id: 'tts-sub',
+        displayName: 'TTS',
+        modality: 'tts',
+        modalities: ['tts'],
+        modalityTransport: null,
+        capabilities: [],
+        runnable: true,
+        externalModelId: null,
+        dataPolicyBadges: [],
+      },
+    ]);
+    const send = vi.fn(async () => ({
+      ok: true,
+      data: { agentId: 'a1', effectiveTtsModelId: null },
+    }));
+    const probe = await probeSpeakSetup({ send }, { agentId: 'a1' });
+    expect(probe).toMatchObject({ ready: true, modelId: 'tts-sub', source: 'subscription' });
   });
 
   it('skips the lookup entirely when there is no agent (fallback only)', async () => {
