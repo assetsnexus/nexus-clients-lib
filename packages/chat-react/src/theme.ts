@@ -1,3 +1,9 @@
+import {
+  NEXUS_CHAT_DARK,
+  NEXUS_CHAT_LIGHT,
+  type NexusChatThemeTokens,
+} from '@nexus/theme';
+
 export type NexusChatTheme = {
   colorBg?: string;
   colorSurface?: string;
@@ -11,18 +17,26 @@ export type NexusChatTheme = {
   density?: 'compact' | 'comfortable';
 };
 
-export const DEFAULT_THEME: NexusChatTheme = {
-  colorBg: '#0f1117',
-  colorSurface: '#1a1d27',
-  colorText: '#e8eaef',
-  colorMuted: '#8b919e',
-  colorAccent: '#5b8def',
-  colorBorder: '#2a2f3d',
-  fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-  fontSize: '14px',
-  radius: '10px',
-  density: 'comfortable',
-};
+/**
+ * Build a `NexusChatTheme` from a canonical `@nexus/theme` chat palette so the
+ * chat surfaces share one source of truth with the desktop shell and the app.
+ */
+function chatTheme(tokens: NexusChatThemeTokens): NexusChatTheme {
+  return {
+    colorBg: tokens.bg,
+    colorSurface: tokens.surface,
+    colorText: tokens.text,
+    colorMuted: tokens.muted,
+    colorAccent: tokens.accent,
+    colorBorder: tokens.border,
+    fontFamily: tokens.fontFamily,
+    fontSize: '14px',
+    radius: '10px',
+    density: 'comfortable',
+  };
+}
+
+export const DEFAULT_THEME: NexusChatTheme = chatTheme(NEXUS_CHAT_DARK);
 
 /**
  * Bundled theme presets. Chat-react ships these so a host can switch a whole
@@ -30,20 +44,9 @@ export const DEFAULT_THEME: NexusChatTheme = {
  * third/fourth themes (from an SDK user / Nexus OAuth app) are a later phase and
  * simply build another `NexusChatTheme`.
  */
-export const DARK_THEME: NexusChatTheme = { ...DEFAULT_THEME };
+export const DARK_THEME: NexusChatTheme = chatTheme(NEXUS_CHAT_DARK);
 
-export const LIGHT_THEME: NexusChatTheme = {
-  colorBg: '#f6f8fb',
-  colorSurface: '#ffffff',
-  colorText: '#0f172a',
-  colorMuted: '#64748b',
-  colorAccent: '#2563eb',
-  colorBorder: '#dbe2ea',
-  fontFamily: "'Open Sans Variable', 'Open Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
-  fontSize: '14px',
-  radius: '10px',
-  density: 'comfortable',
-};
+export const LIGHT_THEME: NexusChatTheme = chatTheme(NEXUS_CHAT_LIGHT);
 
 export const NEXUS_THEME_PRESETS = {
   light: LIGHT_THEME,
