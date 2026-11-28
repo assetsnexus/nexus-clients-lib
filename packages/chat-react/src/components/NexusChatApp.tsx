@@ -1178,7 +1178,11 @@ export function NexusChatApp({
   }, [createOptions, handleSca]);
 
   useEffect(() => {
-    if (rootRef.current) applyThemeToElement(rootRef.current, activeTheme || {});
+    // Only inline the vars when the host supplied an explicit theme. Without one
+    // we leave the CSS in charge, so the `data-nexus-theme` light/dark rules (and
+    // the shared `@nexus/theme` tokens) can switch the chat with the rest of the
+    // app. Inlining the dark default here pinned the chat to dark.
+    if (rootRef.current && activeTheme) applyThemeToElement(rootRef.current, activeTheme);
   }, [activeTheme]);
 
   // One CSS variable on the chat root scales the whole surface; the preference

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   NEXUS_CHAT_DARK,
   NEXUS_CHAT_LIGHT,
+  NEXUS_CHROME_CSS,
   NEXUS_DARK_TOKENS,
   NEXUS_LIGHT_TOKENS,
+  NEXUS_LOGO_CSS,
   NEXUS_THEME_DEFINITIONS,
   chatThemeTokens,
   addTheme,
@@ -66,6 +68,14 @@ describe('@nexus/theme', () => {
     const css = themeCssBlock('light', '[data-nexus-theme="light"]');
     expect(css.startsWith('[data-nexus-theme="light"] {')).toBe(true);
     expect(css).toContain(`--nx-bg: ${NEXUS_LIGHT_TOKENS.bg};`);
+  });
+
+  it('ships the chrome + logo CSS recipe', () => {
+    expect(NEXUS_CHROME_CSS).toContain('.nx-theme-toggle');
+    expect(NEXUS_CHROME_CSS).toContain('.nx-auth-chip');
+    expect(NEXUS_CHROME_CSS).toContain('--nx-border');
+    expect(NEXUS_LOGO_CSS).toContain(".nx-logo-light{display:none}");
+    expect(NEXUS_LOGO_CSS).toContain("[data-nexus-theme='light']");
   });
 });
 

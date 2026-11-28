@@ -66,6 +66,7 @@
  * `applyThemePresetToElement` still overrides these inline when used.
  */
 :root[data-nexus-theme='light'],
+:root[data-nexus-theme='light'] .nexus-chat,
 .nexus-chat[data-nexus-theme='light'] {
   --nx-chat-bg: #f6f8fb;
   --nx-chat-surface: #ffffff;

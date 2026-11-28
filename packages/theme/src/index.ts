@@ -367,6 +367,39 @@ export function themeVarName(key: string): string {
   return `--nx-${key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
 }
 
+/**
+ * App-chrome CSS (portfolio header style): pill buttons, account chip, role
+ * badge, and the round theme toggle. Token-driven (`--nx-*`), so a host that
+ * applies `themeCssVars` gets the matching look. Inject once, then use the
+ * `nx-*` classes. Kept as a string so a framework-agnostic package can ship it.
+ */
+export const NEXUS_CHROME_CSS = `
+.nx-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid transparent;border-radius:999px;padding:9px 14px;font-weight:700;font-size:14px;cursor:pointer;background:var(--nx-surface-raised);color:var(--nx-text);font-family:inherit}
+.nx-btn:disabled{opacity:.6;cursor:not-allowed}
+.nx-btn--sm{padding:6px 10px;font-size:12px;border-radius:999px}
+.nx-btn--ghost{background:transparent;border-color:var(--nx-border)}
+.nx-btn--ghost:hover:not(:disabled){border-color:var(--nx-accent-border);color:var(--nx-accent-soft)}
+.nx-auth-chip{display:flex;align-items:center;gap:8px}
+.nx-auth-chip__email{font-size:13px;color:var(--nx-text-muted);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nx-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--nx-surface-alt);color:var(--nx-text-muted);border:1px solid var(--nx-border)}
+.nx-theme-toggle{width:34px;height:34px;border-radius:999px;cursor:pointer;font-size:15px;line-height:1;border:1px solid var(--nx-border);background:var(--nx-surface);color:var(--nx-text)}
+.nx-theme-toggle:hover{border-color:var(--nx-accent-border);color:var(--nx-accent-soft)}
+`.trim();
+
+/*
+ * Theme-agnostic brand wordmark visibility: render both PNG variants with these
+ * classes and the active `data-nexus-theme` picks one.
+ */
+export const NEXUS_LOGO_CSS = `
+.nx-logo-light{display:none}
+.nx-logo-dark{display:block}
+:root[data-nexus-theme='light'] .nx-logo-light{display:block}
+:root[data-nexus-theme='light'] .nx-logo-dark{display:none}
+`.trim();
+
+/** Fonts used by the light palette (informational; hosts load their own). */
+export const NEXUS_THEME_FONT_HINT =
+  "The light theme uses 'Open Sans' when available and falls back to the system UI font.";
 /** The `--nx-*` CSS variables for a token set (any theme, built-in or custom). */
 export function tokensToCssVars(tokens: NexusThemeTokens): Record<string, string> {
   const out: Record<string, string> = {};
