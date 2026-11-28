@@ -60,6 +60,22 @@
   overflow: hidden;
 }
 
+/*
+ * Bundled light theme. A host that sets `data-nexus-theme="light"` (on `<html>`
+ * or a chat root) gets the light chat palette without passing a theme object;
+ * `applyThemePresetToElement` still overrides these inline when used.
+ */
+:root[data-nexus-theme='light'],
+.nexus-chat[data-nexus-theme='light'] {
+  --nx-chat-bg: #f6f8fb;
+  --nx-chat-surface: #ffffff;
+  --nx-chat-text: #0f172a;
+  --nx-chat-muted: #64748b;
+  --nx-chat-accent: #2563eb;
+  --nx-chat-border: #dbe2ea;
+  --nx-chat-font: 'Open Sans Variable', 'Open Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+}
+
 .nexus-chat *,
 .nexus-chat *::before,
 .nexus-chat *::after {

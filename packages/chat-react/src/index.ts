@@ -151,10 +151,15 @@ export type { PickerModel } from './models/picker-types.js';
 
 export {
   DEFAULT_THEME,
+  DARK_THEME,
+  LIGHT_THEME,
+  NEXUS_THEME_PRESETS,
+  resolveThemePreset,
   themeToCssVars,
   applyThemeToElement,
+  applyThemePresetToElement,
 } from './theme.js';
-export type { NexusChatTheme } from './theme.js';
+export type { NexusChatTheme, NexusThemePresetName } from './theme.js';
 export type { ChatSlots } from './slots.js';
 export type { ComposerControls, ComposerCallMode } from './components/composerHost.js';
 export {

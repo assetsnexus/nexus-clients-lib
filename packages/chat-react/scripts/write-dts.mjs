@@ -69,9 +69,18 @@ export declare const AdminRoutes: ComponentType<Record<string, unknown>>;
 export declare const ToolTimelineRow: ComponentType<Record<string, unknown>>;
 
 export type NexusChatTheme = Record<string, unknown>;
+export type NexusThemePresetName = 'light' | 'dark';
 export declare const DEFAULT_THEME: NexusChatTheme;
+export declare const DARK_THEME: NexusChatTheme;
+export declare const LIGHT_THEME: NexusChatTheme;
+export declare const NEXUS_THEME_PRESETS: Record<NexusThemePresetName, NexusChatTheme>;
+export declare function resolveThemePreset(name?: NexusThemePresetName | null): NexusChatTheme;
 export declare function themeToCssVars(theme?: NexusChatTheme): Record<string, string>;
 export declare function applyThemeToElement(el: HTMLElement, theme?: NexusChatTheme): void;
+export declare function applyThemePresetToElement(
+  el: HTMLElement,
+  name?: NexusThemePresetName | null,
+): void;
 
 export type ComposerCallMode = 'browser' | 'phone' | 'dial-in';
 export type ComposerControls = {
