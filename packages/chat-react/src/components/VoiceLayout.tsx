@@ -825,7 +825,9 @@ export function VoiceLayout({
           <CachedAvatarImage
             src={contact.avatarUrl}
             alt=""
-            style={{ maxHeight: '100%', borderRadius: 12 }}
+            // The avatar-only stage forces `width/height: 100%` on its child;
+            // `contain` keeps the picture's aspect ratio on resize.
+            style={{ maxHeight: '100%', width: '100%', height: '100%', objectFit: 'contain', borderRadius: 12 }}
             fallback="🎙️"
           />
         ) : (

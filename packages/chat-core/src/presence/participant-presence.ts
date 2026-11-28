@@ -6,6 +6,12 @@ export type ParticipantPresenceV1 = {
   /** Catalog row id when `vrmUrl` came from anx.inference.avatar-assets. */
   vrmAssetId?: string | null;
   vrmValidationStatus?: AvatarValidationStatus | null;
+  /**
+   * Selected entry in the agent's multi-picture carousel, remembered per contact
+   * alongside the VRM overwrite so reopening a companion shows the picture the
+   * user rotated to last. Tolerant: absent means "use the primary picture".
+   */
+  profilePictureIndex?: number | null;
   gestureManifestUrl?: string | null;
   gestureManifestAssetId?: string | null;
   gestureManifestValidationStatus?: AvatarValidationStatus | null;
@@ -47,6 +53,11 @@ export function parseParticipantPresenceV1(raw: unknown): ParticipantPresenceV1 
   {
     const st = asValidationStatus(raw.vrmValidationStatus);
     if (st !== undefined) doc.vrmValidationStatus = st;
+  }
+  if (typeof raw.profilePictureIndex === 'number' && Number.isInteger(raw.profilePictureIndex)) {
+    doc.profilePictureIndex = raw.profilePictureIndex;
+  } else if (raw.profilePictureIndex === null) {
+    doc.profilePictureIndex = null;
   }
   if (typeof raw.gestureManifestUrl === 'string' || raw.gestureManifestUrl === null) {
     doc.gestureManifestUrl = raw.gestureManifestUrl;
@@ -98,6 +109,8 @@ export function mergeParticipantPresenceV1(
     vrmAssetId: b.vrmAssetId !== undefined ? b.vrmAssetId : a.vrmAssetId,
     vrmValidationStatus:
       b.vrmValidationStatus !== undefined ? b.vrmValidationStatus : a.vrmValidationStatus,
+    profilePictureIndex:
+      b.profilePictureIndex !== undefined ? b.profilePictureIndex : a.profilePictureIndex,
     gestureManifestUrl:
       b.gestureManifestUrl !== undefined ? b.gestureManifestUrl : a.gestureManifestUrl,
     gestureManifestAssetId:
