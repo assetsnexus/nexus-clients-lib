@@ -59,6 +59,8 @@ export declare const ThreadView: ComponentType<Record<string, unknown>>;
 export declare const Composer: ComponentType<Record<string, unknown>>;
 export declare const ContactActionSheet: ComponentType<Record<string, unknown>>;
 export declare const VoiceLayout: ComponentType<Record<string, unknown>>;
+export declare const TtsSettingsDialog: ComponentType<Record<string, unknown>>;
+export declare const TTS_DIALOG_TEST_PHRASE: string;
 export declare const RoomsPanel: ComponentType<Record<string, unknown>>;
 export declare const ApprovalsStrip: ComponentType<Record<string, unknown>>;
 export declare const SubAgentsStrip: ComponentType<Record<string, unknown>>;

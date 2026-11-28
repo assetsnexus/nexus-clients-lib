@@ -14,6 +14,8 @@ export { ThreadView } from './components/ThreadView.js';
 export { Composer } from './components/Composer.js';
 export { ContactActionSheet } from './components/ContactActionSheet.js';
 export { VoiceLayout } from './components/VoiceLayout.js';
+export { TtsSettingsDialog, TTS_DIALOG_TEST_PHRASE } from './components/TtsSettingsDialog.js';
+export type { TtsSettingsDialogProps } from './components/TtsSettingsDialog.js';
 export { VoiceAvatarCanvas, FALLBACK_VOICE_VRM } from './components/VoiceAvatarCanvas.js';
 export type { VoiceAvatarCanvasProps } from './components/VoiceAvatarCanvas.js';
 export { RoomsPanel } from './components/RoomsPanel.js';

@@ -13,7 +13,7 @@ import { useVoiceActivity } from '../hooks/useVoiceActivity.js';
 import { ThreadView } from './ThreadView.js';
 import { VoiceAvatarCanvas, type VoiceAvatarHost } from './VoiceAvatarCanvas.js';
 import { CachedAvatarImage } from './CachedAvatarImage.js';
-import { IconMic, IconPhone, IconSpeaker } from './icons.js';
+import { IconMic, IconPhone, IconSettings, IconSpeaker } from './icons.js';
 import {
   bindCompanionHost,
   type CompanionStateLike,
@@ -33,6 +33,7 @@ import {
   readPresenceFromProfile,
   type ParticipantPresenceV1,
 } from '../presence/participant-presence.js';
+import { TtsSettingsDialog } from './TtsSettingsDialog.js';
 
 /**
  * Host-supplied app-default TTS fallback for the Speak button / voice mode,
@@ -404,6 +405,7 @@ export function VoiceLayout({
     workloadId: null,
     text: null,
   });
+  const [ttsDialogOpen, setTtsDialogOpen] = useState(false);
   /**
    * The turn currently being spoken. Set when a speak starts (auto or manual)
    * and cleared when the controller leaves playing/processing. Lets the chat
@@ -1013,6 +1015,17 @@ export function VoiceLayout({
         <span className="nexus-chat__icon-btn-label">Auto voice</span>
       </button>
       ) : null}
+      {ttsEnabled ? (
+        <button
+          type="button"
+          className="nexus-chat__icon-btn"
+          aria-label="Voice settings"
+          title="Voice settings"
+          onClick={() => setTtsDialogOpen(true)}
+        >
+          <IconSettings />
+        </button>
+      ) : null}
       {/*
         Mute/Pause use `aria-disabled` rather than the native `disabled`
         attribute: a native-disabled button swallows the click, so the user gets
@@ -1069,6 +1082,18 @@ export function VoiceLayout({
           End
         </button>
       ) : null}
+      <TtsSettingsDialog
+        open={ttsDialogOpen}
+        onClose={() => setTtsDialogOpen(false)}
+        client={client ?? null}
+        agentId={contact?.agentId || contact?.id || null}
+        virtualAgentId={contact?.virtualEmployeeId ?? null}
+        agentName={contact?.name ?? null}
+        fallbackModelId={speakFallback?.modelId ?? null}
+        fallbackVoiceId={speakFallback?.voiceId ?? null}
+        fallbackVoiceSampleRef={speakFallback?.voiceSampleRef ?? null}
+        fallbackVoiceSampleTranscript={speakFallback?.voiceSampleTranscript ?? null}
+      />
     </div>
   );
 

@@ -3233,6 +3233,30 @@
   align-self: center;
 }
 
+/* Quick per-agent voice dialog (opened from the Auto voice control). */
+.nexus-chat__tts-dialog {
+  gap: 10px;
+}
+
+.nexus-chat__tts-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--nx-chat-muted);
+}
+
+.nexus-chat__tts-field .nexus-chat__select {
+  width: 100%;
+}
+
+.nexus-chat__tts-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
 .nexus-chat__hold {
   touch-action: none;
   user-select: none;

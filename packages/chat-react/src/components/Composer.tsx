@@ -50,12 +50,14 @@ import {
   IconPhone,
   IconQueue,
   IconSend,
+  IconSettings,
   IconSpeaker,
   IconStop,
 } from './icons.js';
 import { reasoningEffortLabel } from '../chrome/reasoning-slider.js';
 import { useAutoSpeak } from '../hooks/useAutoSpeak.js';
 import type { VoiceInterruptPolicy } from '../chrome/voice-interrupt.js';
+import { TtsSettingsDialog } from './TtsSettingsDialog.js';
 
 /** Error text for the composer banner, preserving the failure copy when present. */
 function errorMessageOf(error: unknown): string {
@@ -583,6 +585,7 @@ export function Composer({
 
   const chatState = useChatState(chat);
   const [callMenuOpen, setCallMenuOpen] = useState(false);
+  const [ttsDialogOpen, setTtsDialogOpen] = useState(false);
   const callSnap = composerCallSnapshot(chatState.calls, chat.getVoiceSurface());
   const callTarget = resolveComposerCallTarget(contacts, contactId);
   // Keep the controller factory's target ref fresh so a panel/agent switch is
@@ -888,6 +891,17 @@ export function Composer({
                 <span className="nexus-chat__icon-btn-label">Auto voice</span>
               </button>
               ) : null}
+              {ttsEnabled ? (
+                <button
+                  type="button"
+                  className="nexus-chat__icon-btn"
+                  aria-label="Voice settings"
+                  title="Voice settings"
+                  onClick={() => setTtsDialogOpen(true)}
+                >
+                  <IconSettings />
+                </button>
+              ) : null}
               {onTextScaleDelta ? (
                 <>
                   <button
@@ -997,6 +1011,18 @@ export function Composer({
       {actionError || callSnap.error ? (
         <div className="nexus-chat__error">{actionError || callSnap.error}</div>
       ) : null}
+      <TtsSettingsDialog
+        open={ttsDialogOpen}
+        onClose={() => setTtsDialogOpen(false)}
+        client={commandClient ?? null}
+        agentId={callTarget?.agentId ?? contactId ?? null}
+        virtualAgentId={callTarget?.virtualEmployeeId ?? null}
+        agentName={contacts.find((c) => c.id === contactId)?.name ?? null}
+        fallbackModelId={speakFallback?.modelId ?? null}
+        fallbackVoiceId={speakFallback?.voiceId ?? null}
+        fallbackVoiceSampleRef={speakFallback?.voiceSampleRef ?? null}
+        fallbackVoiceSampleTranscript={speakFallback?.voiceSampleTranscript ?? null}
+      />
       {fileInput}
     </div>
   );
