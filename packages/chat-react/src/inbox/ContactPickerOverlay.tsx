@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ChatContact } from '@nexus/chat-core';
 import {
+  appPickerGroups,
   dedupePickerContacts,
   filterPickerContacts,
+  formatPickerAge,
   pickerGroups,
   pickerPool,
   type AgentPickerTab,
+  type PickerApp,
+  type PickerGroup,
   type PickerMode,
 } from '../inbox/pickerContacts.js';
 import { conversationInitials } from '../inbox/inboxRows.js';
@@ -22,6 +26,13 @@ export type ContactPickerSelection = {
   forceNew: boolean;
 };
 
+/** A cached conversation the picker can reopen ("Open last"). */
+export type PickerLastChat = {
+  conversationId: string;
+  /** Epoch ms of the last activity, for the age label. */
+  updatedAt: number;
+};
+
 export type ContactPickerOverlayProps = {
   open: boolean;
   mode: PickerMode;
@@ -34,6 +45,18 @@ export type ContactPickerOverlayProps = {
    * selecting keeps their history rather than starting over.
    */
   resumableContactIds?: string[] | null;
+  /**
+   * Agent mode: installed Nexus apps + their agents (the "Apps" tab). Loaded by
+   * the host from grants + app installs.
+   */
+  apps?: PickerApp[];
+  /**
+   * Agent mode: the most recent cached conversation per contact id, so a row can
+   * offer "Open last" (with its age) instead of always starting fresh.
+   */
+  lastByContactId?: Record<string, PickerLastChat> | null;
+  /** Agent mode: open the cached conversation instead of starting a new one. */
+  onOpenLast?: (contact: ChatContact) => void;
   saving?: boolean;
   error?: string | null;
   onClose: () => void;
@@ -46,20 +69,32 @@ function heading(mode: PickerMode): string {
 
 function searchPlaceholder(mode: PickerMode, tab: AgentPickerTab): string {
   if (mode !== 'agent') return 'Search people…';
-  return tab === 'assets' ? 'Search assets…' : 'Search agents and assets…';
+  if (tab === 'assets') return 'Search assets…';
+  if (tab === 'apps') return 'Search app agents…';
+  return 'Search agents and assets…';
 }
 
 function emptyText(mode: PickerMode, tab: AgentPickerTab): string {
   if (mode !== 'agent') return 'No people found';
-  return tab === 'assets' ? 'No talkable assets' : 'No agents found';
+  if (tab === 'assets') return 'No talkable assets';
+  if (tab === 'apps') return 'No app agents found';
+  return 'No agents found';
+}
+
+/** Human age of a cached conversation ("just now", "5m", "3h", "2d", "4w"). */
+export { formatPickerAge };
+
+function contactKey(contact: ChatContact): string {
+  return String(contact.id || '').trim();
 }
 
 /**
  * Portal-parity picker overlay (`ContactPickerOverlay.vue`). Used for both
- * "Message agent" (grouped agents + assets, General/Assets tabs) and
+ * "Message agent" (grouped agents + assets + installed apps) and
  * "Direct message" (flat people list). Selecting a row emits the contact with
  * the optional thread name so the host can start a NEW conversation
- * (`forceNew` / `conversationId: null` semantics).
+ * (`forceNew` / `conversationId: null` semantics); an agent row that has a
+ * cached conversation also offers "Open last" to reopen it.
  */
 export function ContactPickerOverlay(props: ContactPickerOverlayProps) {
   const [query, setQuery] = useState('');
@@ -86,10 +121,19 @@ export function ContactPickerOverlay(props: ContactPickerOverlayProps) {
     return () => document.removeEventListener('keydown', onKey);
   }, [props.open, props.onClose]);
 
-  const groups = useMemo(() => {
-    const pool = filterPickerContacts(dedupePickerContacts(pickerPool(props.contacts, props.mode)), query);
+  const groups = useMemo<PickerGroup[]>(() => {
+    if (props.mode === 'agent' && tab === 'apps') {
+      return appPickerGroups(props.apps || []).map((group) => ({
+        ...group,
+        contacts: filterPickerContacts(group.contacts, query),
+      }));
+    }
+    const pool = filterPickerContacts(
+      dedupePickerContacts(pickerPool(props.contacts, props.mode)),
+      query,
+    );
     return pickerGroups(pool, props.mode, tab);
-  }, [props.contacts, props.mode, tab, query]);
+  }, [props.contacts, props.mode, props.apps, tab, query]);
 
   // DM mode always yields one group, so an empty pool must still be detected
   // from the row count — otherwise the list renders blank with no explanation.
@@ -104,6 +148,15 @@ export function ContactPickerOverlay(props: ContactPickerOverlayProps) {
   );
 
   if (!props.open) return null;
+
+  const agentMode = props.mode === 'agent';
+
+  const startNewChat = (contact: ChatContact) =>
+    props.onSelect({
+      contact,
+      name: name.trim(),
+      forceNew: agentMode ? true : startNew,
+    });
 
   return (
     <div className="nexus-chat__picker" role="dialog" aria-modal="true" aria-label={heading(props.mode)}>
@@ -129,7 +182,7 @@ export function ContactPickerOverlay(props: ContactPickerOverlayProps) {
               />
             </label>
           ) : null}
-          {props.mode === 'agent' ? (
+          {agentMode ? (
             <div className="nexus-chat__picker-tabs" role="tablist">
               <button
                 type="button"
@@ -148,6 +201,15 @@ export function ContactPickerOverlay(props: ContactPickerOverlayProps) {
                 onClick={() => setTab('assets')}
               >
                 Assets
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'apps'}
+                className={`nexus-chat__picker-tab${tab === 'apps' ? ' is-active' : ''}`}
+                onClick={() => setTab('apps')}
+              >
+                Apps
               </button>
             </div>
           ) : null}
@@ -181,45 +243,65 @@ export function ContactPickerOverlay(props: ContactPickerOverlayProps) {
                   <div className="nexus-chat__picker-group-label">{group.label}</div>
                 ) : null}
                 <ul className="nexus-chat__picker-group-list">
-                  {group.contacts.map((contact) => (
-                    <li key={contact.id}>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected="false"
-                        className="nexus-chat__picker-row"
-                        disabled={props.saving}
-                        onClick={() =>
-                          props.onSelect({
-                            contact,
-                            name: name.trim(),
-                            // Agent mode is always a fresh thread; DM mode honors
-                            // the "Start a new conversation" checkbox.
-                            forceNew: props.mode === 'agent' ? true : startNew,
-                          })
-                        }
-                      >
-                        <span className="nexus-chat__picker-avatar">
-                          {contact.avatarUrl ? (
-                            <CachedAvatarImage
-                              src={contact.avatarUrl}
-                              alt=""
-                              fallback={conversationInitials(contact.name)}
-                            />
-                          ) : (
-                            conversationInitials(contact.name)
-                          )}
-                        </span>
-                        <span className="nexus-chat__picker-name">{contact.name}</span>
-                        {props.mode === 'dm' && resumable.has(String(contact.id || '').trim()) ? (
-                          <span className="nexus-chat__picker-tag">Resume</span>
+                  {group.contacts.map((contact) => {
+                    const key = contactKey(contact);
+                    const last = agentMode ? props.lastByContactId?.[key] : undefined;
+                    return (
+                      <li key={contact.id} className="nexus-chat__picker-item">
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected="false"
+                          className="nexus-chat__picker-row"
+                          disabled={props.saving}
+                          onClick={() => startNewChat(contact)}
+                        >
+                          <span className="nexus-chat__picker-avatar">
+                            {contact.avatarUrl ? (
+                              <CachedAvatarImage
+                                src={contact.avatarUrl}
+                                alt=""
+                                fallback={conversationInitials(contact.name)}
+                              />
+                            ) : (
+                              conversationInitials(contact.name)
+                            )}
+                          </span>
+                          <span className="nexus-chat__picker-name">{contact.name}</span>
+                          {props.mode === 'dm' && resumable.has(key) ? (
+                            <span className="nexus-chat__picker-tag">Resume</span>
+                          ) : null}
+                          {contact.type === 'asset_agent' ? (
+                            <span className="nexus-chat__picker-tag">Asset</span>
+                          ) : null}
+                        </button>
+                        {agentMode ? (
+                          <div className="nexus-chat__picker-row-actions">
+                            {last && props.onOpenLast ? (
+                              <button
+                                type="button"
+                                className="nexus-chat__picker-row-action"
+                                disabled={props.saving}
+                                title={`Open the last conversation (${formatPickerAge(last.updatedAt)})`}
+                                onClick={() => props.onOpenLast?.(contact)}
+                              >
+                                Open last · {formatPickerAge(last.updatedAt)}
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="nexus-chat__picker-row-action"
+                              disabled={props.saving}
+                              title="Start a new conversation"
+                              onClick={() => startNewChat(contact)}
+                            >
+                              New Chat
+                            </button>
+                          </div>
                         ) : null}
-                        {contact.type === 'asset_agent' ? (
-                          <span className="nexus-chat__picker-tag">Asset</span>
-                        ) : null}
-                      </button>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ul>
               </li>
             ))}

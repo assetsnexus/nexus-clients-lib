@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatContact } from '@nexus/chat-core';
 import {
+  appPickerGroups,
+  assemblePickerApps,
   dedupePickerContacts,
   filterPickerContacts,
+  formatPickerAge,
   isOrgAgentContact,
   pickerGroups,
   pickerPool,
@@ -79,5 +82,78 @@ describe('picker contacts', () => {
     expect(dedupePickerContacts([first, second]).map((c) => c.name)).toEqual(['First']);
     // Rows without an id are dropped rather than becoming a keyless entry.
     expect(dedupePickerContacts([contact({ id: '' }), person]).map((c) => c.id)).toEqual(['u-1']);
+  });
+});
+
+describe('picker apps', () => {
+  const agent = (id: string, name: string, veId: string): ChatContact =>
+    contact({ id, name, type: 'agent', virtualEmployeeId: veId });
+
+  const xcampAgent = agent('c-xcamp', 'Xcamp helper', 've-xcamp');
+  const otherAgent = agent('c-other', 'Rune', 've-rune');
+
+  const grants = [
+    { clientId: 'app-xcamp', clientName: 'Xcamp' },
+    { clientId: 'app-other', clientName: 'Other App' },
+    { clientId: 'app-empty', clientName: 'Empty App' },
+  ];
+  const installs = [
+    { oauthClientId: 'app-xcamp', enabled: true, target: { kind: 've', veId: 've-xcamp' } },
+    { oauthClientId: 'app-other', enabled: true, target: { kind: 've', veId: 've-rune' } },
+    // Disabled installs do not surface an agent.
+    { oauthClientId: 'app-empty', enabled: false, target: { kind: 've', veId: 've-rune' } },
+  ];
+
+  it('groups installed apps with their agents, apps with agents first', () => {
+    const apps = assemblePickerApps({ grants, installs, contacts: [xcampAgent, otherAgent] });
+    expect(apps.map((a) => a.clientId)).toEqual(['app-other', 'app-xcamp', 'app-empty']);
+    expect(apps.find((a) => a.clientId === 'app-xcamp')?.agents.map((c) => c.id)).toEqual([
+      'c-xcamp',
+    ]);
+    expect(apps.find((a) => a.clientId === 'app-empty')?.agents).toEqual([]);
+  });
+
+  it('matches an install target against any id the contact carries', () => {
+    // Contact addressed by agentId rather than virtualEmployeeId still matches.
+    const byAgentId = contact({ id: 'c-agentid', name: 'By agent id', type: 'agent', agentId: 've-xcamp' });
+    const apps = assemblePickerApps({
+      grants: [{ clientId: 'app-xcamp', clientName: 'Xcamp' }],
+      installs,
+      contacts: [byAgentId],
+    });
+    expect(apps[0].agents.map((c) => c.id)).toEqual(['c-agentid']);
+  });
+
+  it('keeps an app referenced by an install but missing from the grants', () => {
+    const apps = assemblePickerApps({
+      grants: [],
+      installs: [{ oauthClientId: 'app-unknown', enabled: true, target: { veId: 've-xcamp' } }],
+      contacts: [xcampAgent],
+    });
+    expect(apps).toEqual([
+      { clientId: 'app-unknown', label: 'app-unknown', agents: [xcampAgent] },
+    ]);
+  });
+
+  it('appPickerGroups drops apps without agents and labels each group', () => {
+    const apps = assemblePickerApps({ grants, installs, contacts: [xcampAgent, otherAgent] });
+    const groups = appPickerGroups(apps);
+    expect(groups.map((g) => g.label)).toEqual(['Other App', 'Xcamp']);
+    expect(groups.every((g) => g.contacts.length > 0)).toBe(true);
+  });
+});
+
+describe('formatPickerAge', () => {
+  const now = Date.parse('2026-11-28T12:00:00Z');
+  const ago = (ms: number) => formatPickerAge(now - ms, now);
+
+  it('renders a human age across the ranges', () => {
+    expect(ago(10_000)).toBe('just now');
+    expect(ago(5 * 60_000)).toBe('5m ago');
+    expect(ago(3 * 3_600_000)).toBe('3h ago');
+    expect(ago(2 * 86_400_000)).toBe('2d ago');
+    expect(ago(14 * 86_400_000)).toBe('2w ago');
+    expect(ago(90 * 86_400_000)).toBe('3mo ago');
+    expect(ago(2 * 365 * 86_400_000)).toBe('2y ago');
   });
 });

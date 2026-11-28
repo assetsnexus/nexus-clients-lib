@@ -3886,6 +3886,46 @@
   cursor: default;
 }
 
+/* A picker row plus its inline actions ("Open last · 2h ago", "New Chat"). */
+.nexus-chat__picker-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nexus-chat__picker-item > .nexus-chat__picker-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.nexus-chat__picker-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.nexus-chat__picker-row-action {
+  border: 1px solid var(--nx-chat-border);
+  background: transparent;
+  color: var(--nx-chat-muted);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nexus-chat__picker-row-action:hover {
+  color: var(--nx-chat-text);
+  border-color: var(--nx-chat-accent);
+}
+
+.nexus-chat__picker-row-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .nexus-chat__picker-avatar {
   width: 28px;
   height: 28px;

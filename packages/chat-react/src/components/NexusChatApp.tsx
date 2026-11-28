@@ -10,6 +10,7 @@ import {
   resolveReasoningEffortLevels,
   sessionErrorAfterFailure,
   type ChatHooks,
+  type ChatContact,
   type ChatModelOverride,
   type CommandClient,
   type ConversationRow,
@@ -113,7 +114,9 @@ import { ConfigSheet } from './config/ConfigSheet.js';
 import type { ViewerFileRef } from '../viewer/load-preview.js';
 import type { ChatIdentitySession } from '../bridge/host-bridge.js';
 import { ConversationInbox, type InboxRowAction, type NewConversationKind } from './ConversationInbox.js';
-import { ContactPickerOverlay, type ContactPickerSelection } from '../inbox/ContactPickerOverlay.js';
+import { ContactPickerOverlay, type ContactPickerSelection, type PickerLastChat } from '../inbox/ContactPickerOverlay.js';
+import { loadPickerApps } from '../inbox/pickerApps.js';
+import type { PickerApp } from '../inbox/pickerContacts.js';
 import { CreateRoomDialog, type CreateRoomSubmit } from '../inbox/CreateRoomDialog.js';
 import { startAgentThread, startDirectMessage, createGroupRoom, dmResumeIndex } from '../inbox/startConversation.js';
 import { filterInboxRowsForLockedAgent, rowOwnerMark } from '../inbox/inboxRows.js';
@@ -620,6 +623,8 @@ export function NexusChatApp({
   const [roomInvite, setRoomInvite] = useState<{ token: string; expiresAt: string } | null>(null);
   /** Contact ids with an existing DM room, so the DM picker can offer "Resume". */
   const [dmResumableIds, setDmResumableIds] = useState<string[]>([]);
+  /** Installed apps + their agents for the "Message agent" picker's Apps tab. */
+  const [pickerApps, setPickerApps] = useState<PickerApp[]>([]);
   const [sheetContactId, setSheetContactId] = useState<string | null>(null);
   const [route, setRoute] = useState<'chat' | 'scene' | 'admin'>('chat');
   const [voiceOpen, setVoiceOpen] = useState(false);
@@ -1465,6 +1470,60 @@ export function NexusChatApp({
         await reloadLists();
       } catch (error) {
         setNewConversationError(error instanceof Error ? error.message : 'Could not start the conversation');
+      } finally {
+        setNewConversationSaving(false);
+      }
+    },
+    [chat, reloadLists],
+  );
+
+  /** Load the installed apps + their agents while the agent picker is open. */
+  const contactsRef = useRef(state.contacts);
+  contactsRef.current = state.contacts;
+  useEffect(() => {
+    if (!agentPickerOpen || !client) return;
+    let cancelled = false;
+    void loadPickerApps(client, contactsRef.current)
+      .then((apps) => {
+        if (!cancelled) setPickerApps(apps);
+      })
+      .catch(() => {
+        if (!cancelled) setPickerApps([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentPickerOpen, client]);
+
+  /**
+   * The most recent cached conversation per contact, so an agent row can offer
+   * "Open last" with its age. Built from the cached inbox rows (no extra load).
+   */
+  const lastByContactId = useMemo(() => {
+    const map: Record<string, PickerLastChat> = {};
+    for (const row of inboxRows) {
+      const key = String(row.contactId || '').trim();
+      if (!key || !row.conversationId) continue;
+      const existing = map[key];
+      if (!existing || row.updatedAt > existing.updatedAt) {
+        map[key] = { conversationId: row.conversationId, updatedAt: row.updatedAt };
+      }
+    }
+    return map;
+  }, [inboxRows]);
+
+  /** "Open last": resume the cached conversation instead of starting a new one. */
+  const handleOpenLastConversation = useCallback(
+    async (contact: ChatContact) => {
+      setNewConversationSaving(true);
+      setNewConversationError(null);
+      try {
+        await openContactThread(chat, contact.id, contact, { forceNew: false });
+        setAgentPickerOpen(false);
+        setActiveInboxId(null);
+        await reloadLists();
+      } catch (error) {
+        setNewConversationError(error instanceof Error ? error.message : 'Could not open the conversation');
       } finally {
         setNewConversationSaving(false);
       }
@@ -2623,6 +2682,9 @@ export function NexusChatApp({
         mode="agent"
         contacts={state.contacts}
         allowName
+        apps={pickerApps}
+        lastByContactId={lastByContactId}
+        onOpenLast={(contact) => void handleOpenLastConversation(contact)}
         saving={newConversationSaving}
         error={newConversationError}
         onClose={() => setAgentPickerOpen(false)}
