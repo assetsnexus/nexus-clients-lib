@@ -197,6 +197,8 @@ export type RegionCommandClientOptions = {
   apiBaseUrl: string;
   identity: RegionIdentity;
   fetchFn?: typeof fetch;
+  /** Host hook: fetch a JWT-gated audio URL with auth, return a playable URL. */
+  fetchAudio?: (url: string) => Promise<string | null>;
 };
 export declare function createRegionCommandClient(
   opts: RegionCommandClientOptions,

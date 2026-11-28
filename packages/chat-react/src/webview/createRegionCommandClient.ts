@@ -12,6 +12,11 @@ export type RegionCommandClientOptions = {
   apiBaseUrl: string;
   identity: RegionIdentity;
   fetchFn?: typeof fetch;
+  /**
+   * Host hook for JWT-gated audio results (TTS). Main fetches the region URL
+   * with the session token and returns a playable `data:`/`blob:` URL.
+   */
+  fetchAudio?: (url: string) => Promise<string | null>;
 };
 
 /**
@@ -64,6 +69,7 @@ export function createRegionCommandClient(
       if (next.apiBaseUrl) apiBaseUrl = next.apiBaseUrl.replace(/\/$/, '');
       if (next.identity) identity = { ...identity, ...next.identity };
     },
+    ...(opts.fetchAudio ? { fetchAudio: opts.fetchAudio } : {}),
   };
 }
 

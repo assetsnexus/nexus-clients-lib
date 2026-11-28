@@ -15,6 +15,12 @@ type CommandClient = {
     payload?: Record<string, unknown>,
     opts?: { requestId?: string },
   ) => Promise<SendResult | unknown>;
+  /**
+   * Optional host hook: fetch a JWT-gated audio URL with the host's auth and
+   * return a playable (`data:`/`blob:`) URL. Region TTS results are served from
+   * an authenticated endpoint the renderer cannot play directly.
+   */
+  fetchAudio?: (url: string) => Promise<string | null>;
 };
 
 export type AudioModalityFilter = 'stt' | 'tts' | 'both';
@@ -513,6 +519,25 @@ function pickAudioUrl(data: Record<string, unknown>): string | null {
 }
 
 /**
+ * Turn a JWT-gated region audio URL into something the renderer can play.
+ *
+ * Inline `data:`/`blob:` URLs are already playable. A `resultServeUrl` points at
+ * an authenticated region endpoint, so the host's `fetchAudio` hook (main
+ * process: session token + custom CA) fetches it and returns a `data:` URL.
+ * Falls back to the original URL when no hook is available.
+ */
+async function resolvePlayableAudioUrl(client: CommandClient, url: string): Promise<string> {
+  if (!url || /^(data|blob):/i.test(url)) return url;
+  if (typeof client.fetchAudio !== 'function') return url;
+  try {
+    const playable = await client.fetchAudio(url);
+    return playable || url;
+  } catch {
+    return url;
+  }
+}
+
+/**
  * `anx.inference.tts.create` → poll `anx.inference.workloads.get` → resolve audio URL.
  * Reuses backend 7-day chat-audio retention when `resultServeUrl` / `audioUrl` is returned.
  */
@@ -573,7 +598,7 @@ export async function createAndPollTts(
   // Immediate completion (unlikely but cheap to check)
   const immediate = pickAudioUrl(started);
   if (immediate) {
-    return { ok: true, audioUrl: immediate, workloadId };
+    return { ok: true, audioUrl: await resolvePlayableAudioUrl(client, immediate), workloadId };
   }
 
   try {
@@ -602,7 +627,7 @@ export async function createAndPollTts(
         workloadId,
       };
     }
-    return { ok: true, audioUrl, workloadId };
+    return { ok: true, audioUrl: await resolvePlayableAudioUrl(client, audioUrl), workloadId };
   } catch (err) {
     return {
       ok: false,
