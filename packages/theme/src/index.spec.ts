@@ -4,8 +4,19 @@ import {
   NEXUS_CHAT_LIGHT,
   NEXUS_DARK_TOKENS,
   NEXUS_LIGHT_TOKENS,
+  NEXUS_THEME_DEFINITIONS,
   chatThemeTokens,
+  addTheme,
+  defineTheme,
+  findThemeDefinition,
+  getThemeDefinitions,
+  isDaylight,
   normalizeThemeMode,
+  normalizeThemeSchedule,
+  orderedThemeDefinitions,
+  registerThemes,
+  resetThemes,
+  resolveScheduledThemeId,
   resolveThemeMode,
   themeCssBlock,
   themeCssVars,
@@ -55,5 +66,70 @@ describe('@nexus/theme', () => {
     const css = themeCssBlock('light', '[data-nexus-theme="light"]');
     expect(css.startsWith('[data-nexus-theme="light"] {')).toBe(true);
     expect(css).toContain(`--nx-bg: ${NEXUS_LIGHT_TOKENS.bg};`);
+  });
+});
+
+describe('theme definitions + schedule', () => {
+  it('ships light and dark definitions and falls back to dark', () => {
+    expect(NEXUS_THEME_DEFINITIONS.map((d) => d.id)).toEqual(['light', 'dark']);
+    expect(findThemeDefinition('light').id).toBe('light');
+    expect(findThemeDefinition('nope').id).toBe('dark');
+    expect(findThemeDefinition(null).id).toBe('dark');
+  });
+
+  it('migrates a legacy theme string', () => {
+    expect(normalizeThemeSchedule('light')).toMatchObject({ auto: false, manualThemeId: 'light' });
+    expect(normalizeThemeSchedule('system')).toMatchObject({ auto: true });
+    expect(normalizeThemeSchedule(undefined)).toMatchObject({ auto: true, lightStartHour: 6, lightEndHour: 20 });
+  });
+
+  it('detects the daylight window (incl. crossing midnight)', () => {
+    const at = (h: number) => new Date(2026, 0, 1, h, 30, 0);
+    expect(isDaylight(at(9), 6, 20)).toBe(true);
+    expect(isDaylight(at(21), 6, 20)).toBe(false);
+    expect(isDaylight(at(2), 22, 6)).toBe(true);
+    expect(isDaylight(at(12), 22, 6)).toBe(false);
+  });
+
+  it('resolves auto by time and manual by id', () => {
+    const auto = normalizeThemeSchedule({ auto: true, lightStartHour: 6, lightEndHour: 20 });
+    expect(resolveScheduledThemeId(auto, new Date(2026, 0, 1, 9, 0, 0))).toBe('light');
+    expect(resolveScheduledThemeId(auto, new Date(2026, 0, 1, 22, 0, 0))).toBe('dark');
+    const manual = normalizeThemeSchedule({ auto: false, manualThemeId: 'light' });
+    expect(resolveScheduledThemeId(manual, new Date(2026, 0, 1, 22, 0, 0))).toBe('light');
+  });
+
+  it('orders the picker with the configured dark then light first', () => {
+    expect(orderedThemeDefinitions('light', 'dark').map((d) => d.id)).toEqual(['dark', 'light']);
+    const custom = [
+      ...NEXUS_THEME_DEFINITIONS,
+      { id: 'midnight', label: 'Midnight', baseMode: 'dark' as const, tokens: NEXUS_DARK_TOKENS, chat: NEXUS_CHAT_DARK },
+    ];
+    expect(orderedThemeDefinitions('light', 'midnight', custom).map((d) => d.id)).toEqual([
+      'midnight',
+      'light',
+      'dark',
+    ]);
+  });
+
+  it('lets a host inject or overwrite themes via the registry', () => {
+    const brand = defineTheme({
+      id: 'brand',
+      label: 'Brand',
+      baseMode: 'light',
+      tokens: { ...NEXUS_LIGHT_TOKENS, accent: '#ff6600' },
+    });
+    expect(brand.chat.accent).toBe('#ff6600');
+    try {
+      addTheme(brand);
+      expect(getThemeDefinitions().map((d) => d.id)).toContain('brand');
+      expect(findThemeDefinition('brand').label).toBe('Brand');
+      registerThemes([brand]);
+      expect(getThemeDefinitions().map((d) => d.id)).toEqual(['brand']);
+      expect(findThemeDefinition('missing').id).toBe('brand');
+    } finally {
+      resetThemes();
+    }
+    expect(getThemeDefinitions().map((d) => d.id)).toEqual(['light', 'dark']);
   });
 });

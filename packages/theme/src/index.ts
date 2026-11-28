@@ -154,6 +154,192 @@ export const NEXUS_CHAT_THEMES: Record<ResolvedTheme, NexusChatThemeTokens> = {
   dark: NEXUS_CHAT_DARK,
 };
 
+/**
+ * A selectable theme. `baseMode` decides the contrast family (so hosts can pick
+ * the right logo / fallbacks); `id` is what the schedule stores.
+ *
+ * Phase one ships `light` and `dark`; a partner/SDK-user theme appends another
+ * definition here (or the host passes its own list — see `findThemeDefinition`).
+ */
+export type NexusThemeDefinition = {
+  id: string;
+  label: string;
+  baseMode: ResolvedTheme;
+  tokens: NexusThemeTokens;
+  chat: NexusChatThemeTokens;
+};
+
+export const NEXUS_THEME_DEFINITIONS: NexusThemeDefinition[] = [
+  { id: 'light', label: 'Light', baseMode: 'light', tokens: NEXUS_LIGHT_TOKENS, chat: NEXUS_CHAT_LIGHT },
+  { id: 'dark', label: 'Dark', baseMode: 'dark', tokens: NEXUS_DARK_TOKENS, chat: NEXUS_CHAT_DARK },
+];
+
+/** Derive a chat palette from app tokens (used by `defineTheme`). */
+export function chatFromTokens(tokens: NexusThemeTokens): NexusChatThemeTokens {
+  return {
+    bg: tokens.bg,
+    surface: tokens.surface,
+    text: tokens.text,
+    muted: tokens.textMuted,
+    accent: tokens.accent,
+    border: tokens.border,
+    fontFamily: tokens.fontFamily,
+  };
+}
+
+/** Build a theme definition; `chat` is derived from `tokens` when omitted. */
+export function defineTheme(input: {
+  id: string;
+  label: string;
+  baseMode?: ResolvedTheme;
+  tokens: NexusThemeTokens;
+  chat?: NexusChatThemeTokens;
+}): NexusThemeDefinition {
+  const baseMode = input.baseMode ?? 'dark';
+  return {
+    id: input.id,
+    label: input.label,
+    baseMode,
+    tokens: input.tokens,
+    chat: input.chat ?? chatFromTokens(input.tokens),
+  };
+}
+
+/**
+ * The active theme registry. Starts as the two bundled themes; `registerThemes`
+ * replaces it (e.g. a partner app ships only its own brand themes), `addTheme`
+ * appends/overrides one, and `resetThemes` restores the SDK defaults.
+ */
+let registry: NexusThemeDefinition[] = [...NEXUS_THEME_DEFINITIONS];
+
+export function getThemeDefinitions(): NexusThemeDefinition[] {
+  return registry;
+}
+
+export function registerThemes(definitions: NexusThemeDefinition[]): void {
+  registry = definitions.length ? [...definitions] : [...NEXUS_THEME_DEFINITIONS];
+}
+
+export function addTheme(definition: NexusThemeDefinition): void {
+  registry = [...registry.filter((d) => d.id !== definition.id), definition];
+}
+
+export function resetThemes(): void {
+  registry = [...NEXUS_THEME_DEFINITIONS];
+}
+
+/** Look up a theme definition; unknown/absent falls back to the dark theme. */
+export function findThemeDefinition(
+  id: string | null | undefined,
+  definitions: readonly NexusThemeDefinition[] = getThemeDefinitions(),
+): NexusThemeDefinition {
+  const match = definitions.find((d) => d.id === id);
+  return (
+    match ??
+    definitions.find((d) => d.id === 'dark') ??
+    definitions[0] ??
+    NEXUS_THEME_DEFINITIONS[1]!
+  );
+}
+
+/**
+ * How the client picks a theme.
+ *  - `auto`: by the user's local clock (light between `lightStartHour` and
+ *    `lightEndHour`), using `lightThemeId` / `darkThemeId`;
+ *  - manual: `manualThemeId`.
+ */
+export type ThemeSchedule = {
+  auto: boolean;
+  /** Local hour (0-23) the light period starts. */
+  lightStartHour: number;
+  /** Local hour (0-23) the light period ends (exclusive). */
+  lightEndHour: number;
+  /** Theme id used when `auto` is off. */
+  manualThemeId: string;
+  /** Which loaded theme is the "light" one (used by auto mode). */
+  lightThemeId: string;
+  /** Which loaded theme is the "dark" one (used by auto mode). */
+  darkThemeId: string;
+};
+
+export const DEFAULT_THEME_SCHEDULE: ThemeSchedule = {
+  auto: true,
+  lightStartHour: 6,
+  lightEndHour: 20,
+  manualThemeId: 'dark',
+  lightThemeId: 'light',
+  darkThemeId: 'dark',
+};
+
+function hour(value: unknown, fallback: number): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? Math.min(23, Math.max(0, Math.round(n))) : fallback;
+}
+
+function themeId(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+}
+
+/**
+ * Coerce a persisted/patched schedule. Accepts the legacy `theme` string
+ * (`light` | `dark` | `system`) so an older settings file migrates cleanly:
+ * `system` becomes auto-by-time, an explicit theme becomes manual.
+ */
+export function normalizeThemeSchedule(raw: unknown): ThemeSchedule {
+  if (raw === 'system') return { ...DEFAULT_THEME_SCHEDULE, auto: true };
+  if (raw === 'light' || raw === 'dark') {
+    return { ...DEFAULT_THEME_SCHEDULE, auto: false, manualThemeId: raw };
+  }
+  const value = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    auto: typeof value.auto === 'boolean' ? value.auto : DEFAULT_THEME_SCHEDULE.auto,
+    lightStartHour: hour(value.lightStartHour, DEFAULT_THEME_SCHEDULE.lightStartHour),
+    lightEndHour: hour(value.lightEndHour, DEFAULT_THEME_SCHEDULE.lightEndHour),
+    manualThemeId: themeId(value.manualThemeId, DEFAULT_THEME_SCHEDULE.manualThemeId),
+    lightThemeId: themeId(value.lightThemeId, DEFAULT_THEME_SCHEDULE.lightThemeId),
+    darkThemeId: themeId(value.darkThemeId, DEFAULT_THEME_SCHEDULE.darkThemeId),
+  };
+}
+
+/** True when the local wall-clock hour is inside the light window. */
+export function isDaylight(
+  now: Date,
+  lightStartHour: number,
+  lightEndHour: number,
+): boolean {
+  const h = now.getHours();
+  const start = hour(lightStartHour, DEFAULT_THEME_SCHEDULE.lightStartHour);
+  const end = hour(lightEndHour, DEFAULT_THEME_SCHEDULE.lightEndHour);
+  if (start === end) return false;
+  return start < end ? h >= start && h < end : h >= start || h < end;
+}
+
+/** The theme id the schedule picks at `now`. */
+export function resolveScheduledThemeId(
+  schedule: ThemeSchedule,
+  now: Date = new Date(),
+): string {
+  if (!schedule.auto) return schedule.manualThemeId;
+  return isDaylight(now, schedule.lightStartHour, schedule.lightEndHour)
+    ? schedule.lightThemeId
+    : schedule.darkThemeId;
+}
+
+/**
+ * Definitions ordered for the manual picker: the configured dark theme first,
+ * then the configured light theme, then the rest.
+ */
+export function orderedThemeDefinitions(
+  lightThemeId: string,
+  darkThemeId: string,
+  definitions: readonly NexusThemeDefinition[] = getThemeDefinitions(),
+): NexusThemeDefinition[] {
+  const first = findThemeDefinition(darkThemeId, definitions);
+  const second = findThemeDefinition(lightThemeId, definitions);
+  const rest = definitions.filter((d) => d.id !== first.id && d.id !== second.id);
+  return [first, ...(second.id === first.id ? [] : [second]), ...rest];
+}
+
 /** Normalize a stored/incoming mode. Defaults to dark (the app's historical look). */
 export function normalizeThemeMode(raw: unknown): ThemeMode {
   return raw === 'light' || raw === 'system' || raw === 'dark' ? raw : 'dark';
@@ -181,14 +367,18 @@ export function themeVarName(key: string): string {
   return `--nx-${key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
 }
 
-/** The `--nx-*` CSS variables for a resolved theme. */
-export function themeCssVars(theme: ResolvedTheme): Record<string, string> {
-  const tokens = themeTokens(theme);
+/** The `--nx-*` CSS variables for a token set (any theme, built-in or custom). */
+export function tokensToCssVars(tokens: NexusThemeTokens): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(tokens)) {
     out[themeVarName(key)] = value;
   }
   return out;
+}
+
+/** The `--nx-*` CSS variables for a resolved theme. */
+export function themeCssVars(theme: ResolvedTheme): Record<string, string> {
+  return tokensToCssVars(themeTokens(theme));
 }
 
 /**
