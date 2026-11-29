@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CommandClient, NexusChat } from '@nexus/chat-core';
 import {
   homeCacheKey,
@@ -183,6 +183,11 @@ function initials(value: string | undefined): string {
   const head = parts[0][0] ?? '';
   const tail = parts.length > 1 ? parts[parts.length - 1][0] ?? '' : '';
   return `${head}${tail}`.toUpperCase() || '?';
+}
+
+/** An email is a private identifier, never a display label for a notification. */
+function isEmailString(value: string | undefined): boolean {
+  return Boolean(value && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value));
 }
 
 export function ChatHome({
@@ -727,17 +732,15 @@ function HomeCardBody({
             };
             return (
               <li key={id} className="nexus-chat-home__row nexus-chat-home__recent">
-                {text(item.avatarUrl) ? (
-                  <img
-                    className="nexus-chat-home__avatar"
-                    src={String(item.avatarUrl)}
-                    alt=""
-                  />
-                ) : (
-                  <span className="nexus-chat-home__avatar nexus-chat-home__avatar--fallback">
-                    {initials(text(item.title))}
-                  </span>
-                )}
+                <SafeImage
+                  src={text(item.avatarUrl)}
+                  className="nexus-chat-home__avatar"
+                  fallback={
+                    <span className="nexus-chat-home__avatar nexus-chat-home__avatar--fallback">
+                      {initials(text(item.title))}
+                    </span>
+                  }
+                />
                 <button
                   type="button"
                   className="nexus-chat-home__row-main"
@@ -783,6 +786,7 @@ function HomeCardBody({
             const read = item.read === true;
             const priority = text(item.priority);
             const sourceLabel = text(item.sourceLabel);
+            const avatarLabel = isEmailString(sourceLabel) ? undefined : sourceLabel;
             const body = text(item.body);
             const when = relativeTime(text(item.createdAt), locale);
             const tags = stringList(item.tags);
@@ -792,17 +796,15 @@ function HomeCardBody({
                 key={id}
                 className={`nexus-chat-home__notif${read ? '' : ' is-unread'}`}
               >
-                {text(item.avatarUrl) ? (
-                  <img
-                    className="nexus-chat-home__avatar"
-                    src={String(item.avatarUrl)}
-                    alt=""
-                  />
-                ) : (
-                  <span className="nexus-chat-home__avatar nexus-chat-home__avatar--fallback">
-                    {initials(sourceLabel || text(item.title))}
-                  </span>
-                )}
+                <SafeImage
+                  src={text(item.avatarUrl)}
+                  className="nexus-chat-home__avatar"
+                  fallback={
+                    <span className="nexus-chat-home__avatar nexus-chat-home__avatar--fallback">
+                      {initials(avatarLabel || text(item.title))}
+                    </span>
+                  }
+                />
                 <div className="nexus-chat-home__notif-copy">
                   <div className="nexus-chat-home__notif-title">
                     {priority ? (
@@ -814,9 +816,6 @@ function HomeCardBody({
                     ) : null}
                     <strong>{text(item.title)}</strong>
                   </div>
-                  {sourceLabel ? (
-                    <span className="nexus-chat-home__muted">{sourceLabel}</span>
-                  ) : null}
                   {body ? (
                     <p className="nexus-chat-home__clamp">{body}</p>
                   ) : null}
@@ -869,13 +868,15 @@ function HomeCardBody({
             const logo = text(item.logoUrl);
             return (
               <li key={clientId} className="nexus-chat-home__app">
-                {logo ? (
-                  <img className="nexus-chat-home__logo" src={logo} alt="" />
-                ) : (
-                  <span className="nexus-chat-home__logo nexus-chat-home__logo--fallback">
-                    {initials(name)}
-                  </span>
-                )}
+                <SafeImage
+                  src={logo}
+                  className="nexus-chat-home__logo"
+                  fallback={
+                    <span className="nexus-chat-home__logo nexus-chat-home__logo--fallback">
+                      {initials(name)}
+                    </span>
+                  }
+                />
                 <div className="nexus-chat-home__app-body">
                   <strong>{name}</strong>
                   {text(item.tagline) ? (
@@ -1004,4 +1005,24 @@ function HomeCardBody({
       {footer}
     </>
   );
+}
+
+/**
+ * An app/agent image that degrades to its initials fallback when the URL is
+ * missing or fails to load (portal down, stale asset, blocked origin). A broken
+ * browser placeholder must never leak into the dashboard.
+ */
+function SafeImage({
+  src,
+  className,
+  fallback,
+}: {
+  src?: string;
+  className: string;
+  fallback: ReactNode;
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (!src || failed) return <>{fallback}</>;
+  return <img className={className} src={src} alt="" onError={() => setFailed(true)} />;
 }

@@ -42,6 +42,8 @@ export type HomeIdentityRef = {
   orgId?: string;
   role?: string;
   kind: 'private' | 'org';
+  /** Already-resolved org logo (org identities) or owner avatar (private). */
+  avatarUrl?: string;
 };
 
 export type HomeWidgetContext = {

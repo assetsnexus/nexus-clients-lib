@@ -35,6 +35,8 @@ export type HomeNotificationItem = {
   attention?: boolean;
   sourceLabel?: string;
   sourceKind?: string;
+  /** Org id carried by an `org` source, used to pick the membership logo. */
+  sourceOrgId?: string;
   avatarUrl?: string;
   tags?: string[];
   deepLink?: string;
@@ -100,6 +102,7 @@ function toItem(raw: unknown): HomeNotificationItem | null {
     attention: notificationNeedsAttention(priority, rec.urgent === true),
     sourceLabel: firstStr(rec.sourceLabel, source.label, source.name),
     sourceKind: firstStr(rec.sourceKind, source.kind),
+    sourceOrgId: firstStr(source.orgId, rec.sourceOrgId),
     avatarUrl: firstStr(rec.avatarUrl, source.avatarUrl, asRecord(rec.data).avatarUrl),
     tags: tagsOf(rec),
     deepLink: deepLinkOf(rec),
@@ -121,7 +124,6 @@ async function hydrateSourceAvatars(
   const appIds = Array.from(
     new Set(items.map((item) => item.appId).filter((id): id is string => Boolean(id))),
   );
-  if (!appIds.length) return items;
   const resolved = new Map<string, string>();
   await Promise.all(
     appIds.map(async (appId) => {
@@ -142,12 +144,24 @@ async function hydrateSourceAvatars(
       }
     }),
   );
-  if (!resolved.size) return items;
-  return items.map((item) =>
-    item.appId && !item.avatarUrl && resolved.has(item.appId)
-      ? { ...item, avatarUrl: resolved.get(item.appId) }
-      : item,
-  );
+  const identities = ctx.identities ?? [];
+  return items.map((item) => {
+    if (item.avatarUrl) return item;
+    if (item.appId && resolved.has(item.appId)) {
+      return { ...item, avatarUrl: resolved.get(item.appId) };
+    }
+    // Org/user notifications use the same cached membership/owner image the
+    // conversation list renders, instead of an email or a second lookup.
+    if (item.sourceKind === 'org' && item.sourceOrgId) {
+      const hit = identities.find((identity) => identity.orgId === item.sourceOrgId);
+      if (hit?.avatarUrl) return { ...item, avatarUrl: hit.avatarUrl };
+    }
+    if (item.sourceKind === 'user') {
+      const hit = identities.find((identity) => identity.kind === 'private');
+      if (hit?.avatarUrl) return { ...item, avatarUrl: hit.avatarUrl };
+    }
+    return item;
+  });
 }
 
 function markReadAction(item: HomeNotificationItem): HomeWidgetItemAction[] {

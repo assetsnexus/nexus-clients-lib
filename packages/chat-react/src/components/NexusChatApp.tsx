@@ -886,6 +886,7 @@ export function NexusChatApp({
         orgId: item.orgId ?? undefined,
         role: item.role ?? undefined,
         kind: (item.orgId ? 'org' : 'private') as 'org' | 'private',
+        avatarUrl: item.orgLogo ?? item.avatarUrl ?? undefined,
       }));
     if (rows.length) return rows;
     return [
