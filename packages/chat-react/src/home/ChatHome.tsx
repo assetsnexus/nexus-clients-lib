@@ -21,6 +21,7 @@ import {
   type HomeWidgetVariant,
 } from '@nexus/chat-home';
 import { openContactThread } from '../utils/openContactFlow.js';
+import { AppletErrorBoundary } from './AppletErrorBoundary.js';
 
 const DEFAULT_LABELS: Record<string, string> = {
   'home.title': 'Home',
@@ -381,7 +382,8 @@ export function ChatHome({
           const activeVariant =
             state?.variant || def.defaultVariant || def.variants?.[0]?.id;
           return (
-            <section className="nexus-chat-home__card" key={def.id} aria-label={label(def.titleKey)}>
+            <AppletErrorBoundary key={def.id} label={label(def.titleKey)}>
+              <section className="nexus-chat-home__card" aria-label={label(def.titleKey)}>
               <header className="nexus-chat-home__card-head">
                 <h3>{label(def.titleKey)}</h3>
                 {def.id === 'notifications' ? (
@@ -452,7 +454,8 @@ export function ChatHome({
                 onAction={(action, item) => void runAction(def, activeVariant, action, item)}
                 onRetry={() => void loadOne(def, activeVariant)}
               />
-            </section>
+              </section>
+            </AppletErrorBoundary>
           );
         })}
       </div>

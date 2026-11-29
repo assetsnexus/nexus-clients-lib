@@ -4305,3 +4305,31 @@
 .nexus-chat-home__iconbtn:hover {
   color: var(--nx-chat-text, #e8eaef);
 }
+
+/* A crashed applet stays inside its own card. */
+.nexus-chat-home { height: 100%; }
+.nexus-chat-applet-error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--nx-chat-radius, 10px);
+  border: 1px solid color-mix(in srgb, var(--nx-error, #b91c1c) 35%, var(--nx-chat-border, #2a2f3d));
+  background: color-mix(in srgb, var(--nx-error, #b91c1c) 8%, var(--nx-chat-surface, #1a1d27));
+  color: var(--nx-chat-text, #e8eaef);
+  font-size: 12px;
+}
+.nexus-chat-applet-error strong {
+  color: var(--nx-error, #b91c1c);
+  font-size: 13px;
+}
+.nexus-chat-applet-error button {
+  align-self: flex-start;
+  border: 1px solid var(--nx-chat-border, #2a2f3d);
+  background: transparent;
+  color: inherit;
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
