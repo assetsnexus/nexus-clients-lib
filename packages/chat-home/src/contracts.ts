@@ -34,10 +34,35 @@ export type HomeIdentity = {
   locale?: string;
 };
 
+/** One identity the client manages (private context or an org membership). */
+export type HomeIdentityRef = {
+  key: string;
+  label: string;
+  userId?: string;
+  orgId?: string;
+  role?: string;
+  kind: 'private' | 'org';
+};
+
 export type HomeWidgetContext = {
   command: HomeCommandClient;
   cache: HomeCache;
   identity: HomeIdentity;
+  /**
+   * Every identity the client manages (private + each org membership).
+   * Org-scoped applets fan out over the `org` entries; a personal-only client
+   * leaves this empty and falls back to `identity`.
+   */
+  identities?: HomeIdentityRef[];
+  /**
+   * Send a command as one of `identities` (the host updates its auth rail
+   * before the call). Falls back to `command.send` when absent.
+   */
+  sendAs?: (
+    identityKey: string,
+    command: string,
+    payload?: Record<string, unknown>,
+  ) => Promise<unknown>;
   /**
    * Region/gateway base URL used to absolutize `/public-files/...` assets. An
    * app origin would turn a relative path into an HTML history fallback, which
@@ -172,3 +197,17 @@ export type HomeWidgetSnapshot<D = unknown> = {
   fresh: HomeWidgetResult<D>;
   cacheKey: string;
 };
+
+/* ------------------------------------------------------------------ */
+/*  Applet (public name for a home widget)                             */
+/* ------------------------------------------------------------------ */
+
+/** A home **applet**: one card on the dashboard (notifications, apps, work…). */
+export type HomeAppletDefinition<D = unknown> = HomeWidgetDefinition<D>;
+export type HomeAppletContext = HomeWidgetContext;
+export type HomeAppletResult<D = unknown> = HomeWidgetResult<D>;
+export type HomeAppletLoadResult<D = unknown> = HomeWidgetLoadResult<D>;
+export type HomeAppletItemAction = HomeWidgetItemAction;
+export type HomeAppletLayoutConfig = HomeLayoutConfig;
+export type HomeAppletVariant = HomeWidgetVariant;
+export type HomeAppletSnapshot<D = unknown> = HomeWidgetSnapshot<D>;

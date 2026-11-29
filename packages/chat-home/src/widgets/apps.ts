@@ -7,6 +7,7 @@ import {
   unwrapCommandResult,
 } from '../command.js';
 import { resolveLogoUrl } from '../assets.js';
+import { appletIdentities, sendAsIdentity } from '../identities.js';
 
 export type HomeAppAgent = {
   /** Agent id used to start/resume a conversation. */
@@ -45,16 +46,13 @@ function agentOf(raw: unknown): HomeAppAgent | null {
   const name = firstStr(rec.name, rec.title);
   if (!id || !name) return null;
   const pictures = listFrom(rec, 'profilePictures');
-  const primary =
-    pictures.find((p) => asRecord(p).primary === true) ?? pictures[0];
+  const primary = pictures.find((p) => asRecord(p).primary === true) ?? pictures[0];
   return {
     id,
     employeeId: firstStr(rec.employeeId),
     name,
     title: str(rec.title),
-    avatarUrl:
-      firstStr(rec.profilePictureUrl, asRecord(primary).url) ||
-      undefined,
+    avatarUrl: firstStr(rec.profilePictureUrl, asRecord(primary).url) || undefined,
   };
 }
 
@@ -77,15 +75,9 @@ function appOf(raw: unknown): Omit<HomeAppItem, 'agents' | 'installedOnAgentIds'
 }
 
 /**
- * Installed Nexus apps with their app-owned agents.
- *
- * - `anx.oauth2.grants.list` is the installed-app rail and carries the app
- *   branding (name, logo, homepage) the block renders.
- * - Agents come from the org list UNION `list-public`, deduped by id (a private
- *   app agent is only visible to its owner; a global public one only through
- *   `list-public`).
- * - `app-installs.list` is advisory: it tells us which of the caller's agents
- *   have the app enabled, and a failure there must not hide the app list.
+ * Installed Nexus apps with their app-owned agents, merged across every
+ * identity the client manages so an app installed in an org membership is not
+ * invisible while the private identity is active.
  */
 export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
   id: 'apps',
@@ -93,77 +85,124 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
   order: 20,
   refreshOn: ['app-install', 'app-grant', 'agent'],
   async load(ctx): Promise<HomeWidgetLoadResult<HomeAppItem[]>> {
-    const grants = unwrapCommandResult(
-      await ctx.command.send('anx.oauth2.grants.list', {
-        status: 'active',
-        limit: 100,
+    const identities = appletIdentities(ctx, 'all');
+    const appsById = new Map<
+      string,
+      Omit<HomeAppItem, 'agents' | 'installedOnAgentIds'> & {
+        agents: Map<string, HomeAppAgent>;
+        installedOnAgentIds: Set<string>;
+      }
+    >();
+    let failed = 0;
+    let anyAgentRailFailed = false;
+    let firstError: unknown;
+
+    await Promise.all(
+      identities.map(async (identity) => {
+        let grantsRaw: unknown;
+        try {
+          grantsRaw = unwrapCommandResult(
+            await sendAsIdentity(ctx, identity, 'anx.oauth2.grants.list', {
+              status: 'active',
+              limit: 100,
+            }),
+          );
+        } catch (error) {
+          failed += 1;
+          if (!firstError) firstError = error;
+          return;
+        }
+
+        const [orgAgents, publicAgents, installs] = await Promise.all([
+          settle(() =>
+            sendAsIdentity(ctx, identity, 'anx.ai-agents.virtual-employees.list', {}).then(
+              unwrapCommandResult,
+            ),
+          ),
+          settle(() =>
+            sendAsIdentity(ctx, identity, 'anx.ai-agents.virtual-employees.list-public', {}).then(
+              unwrapCommandResult,
+            ),
+          ),
+          settle(() =>
+            sendAsIdentity(ctx, identity, 'anx.ai-agents.app-installs.list', {}).then(
+              unwrapCommandResult,
+            ),
+          ),
+        ]);
+        if (!orgAgents.ok || !publicAgents.ok || !installs.ok) anyAgentRailFailed = true;
+
+        const agentsById = new Map<string, HomeAppAgent & { oauthClientId?: string }>();
+        for (const rail of [orgAgents, publicAgents]) {
+          if (!rail.ok) continue;
+          for (const raw of listFrom(rail.value, 'virtualEmployees', 'employees', 'agents')) {
+            const rec = asRecord(raw);
+            const agent = agentOf(rec);
+            if (!agent) continue;
+            const key = agent.employeeId || agent.id;
+            if (agentsById.has(key)) continue;
+            agentsById.set(key, {
+              ...agent,
+              oauthClientId: firstStr(rec.oauthClientId, rec.appClientId),
+            });
+          }
+        }
+
+        const installsByApp = new Map<string, string[]>();
+        if (installs.ok) {
+          for (const raw of listFrom(installs.value, 'installs')) {
+            const rec = asRecord(raw);
+            if (rec.enabled === false) continue;
+            const clientId = firstStr(rec.oauthClientId, rec.clientId);
+            const target = asRecord(rec.target);
+            const agentId = firstStr(target.veId, target.systemKey, rec.targetKey);
+            if (!clientId) continue;
+            const bucket = installsByApp.get(clientId) ?? [];
+            if (agentId && !bucket.includes(agentId)) bucket.push(agentId);
+            installsByApp.set(clientId, bucket);
+          }
+        }
+
+        for (const raw of listFrom(grantsRaw, 'items', 'grants')) {
+          const base = appOf(raw);
+          if (!base) continue;
+          const current =
+            appsById.get(base.clientId) ??
+            {
+              ...base,
+              agents: new Map<string, HomeAppAgent>(),
+              installedOnAgentIds: new Set<string>(),
+            };
+          // Prefer the first non-empty branding field; every identity sees the
+          // same public app metadata, so this only guards a partial row.
+          if (!current.logoUrl && base.logoUrl) current.logoUrl = base.logoUrl;
+          if (!current.homepageUrl && base.homepageUrl) current.homepageUrl = base.homepageUrl;
+          if (!current.tagline && base.tagline) current.tagline = base.tagline;
+          for (const agent of agentsById.values()) {
+            if (agent.oauthClientId !== base.clientId) continue;
+            const key = agent.employeeId || agent.id;
+            if (!current.agents.has(key)) {
+              const { oauthClientId: _drop, ...rest } = agent;
+              current.agents.set(key, rest);
+            }
+          }
+          for (const agentId of installsByApp.get(base.clientId) ?? []) {
+            current.installedOnAgentIds.add(agentId);
+          }
+          appsById.set(base.clientId, current);
+        }
       }),
     );
 
-    const [orgAgents, publicAgents, installs] = await Promise.all([
-      settle(() =>
-        ctx.command
-          .send('anx.ai-agents.virtual-employees.list', {})
-          .then(unwrapCommandResult),
-      ),
-      settle(() =>
-        ctx.command
-          .send('anx.ai-agents.virtual-employees.list-public', {})
-          .then(unwrapCommandResult),
-      ),
-      settle(() =>
-        ctx.command
-          .send('anx.ai-agents.app-installs.list', {})
-          .then(unwrapCommandResult),
-      ),
-    ]);
-
-    const agentsById = new Map<string, HomeAppAgent & { oauthClientId?: string }>();
-    for (const rail of [orgAgents, publicAgents]) {
-      if (!rail.ok) continue;
-      for (const raw of listFrom(rail.value, 'virtualEmployees', 'employees', 'agents')) {
-        const rec = asRecord(raw);
-        const agent = agentOf(rec);
-        if (!agent) continue;
-        const key = agent.employeeId || agent.id;
-        if (agentsById.has(key)) continue;
-        agentsById.set(key, {
-          ...agent,
-          oauthClientId: firstStr(rec.oauthClientId, rec.appClientId),
-        });
-      }
-    }
-
-    const installsByApp = new Map<string, string[]>();
-    if (installs.ok) {
-      for (const raw of listFrom(installs.value, 'installs')) {
-        const rec = asRecord(raw);
-        if (rec.enabled === false) continue;
-        const clientId = firstStr(rec.oauthClientId, rec.clientId);
-        const target = asRecord(rec.target);
-        const agentId = firstStr(target.veId, target.systemKey, rec.targetKey);
-        if (!clientId) continue;
-        const bucket = installsByApp.get(clientId) ?? [];
-        if (agentId && !bucket.includes(agentId)) bucket.push(agentId);
-        installsByApp.set(clientId, bucket);
-      }
-    }
-
-    const seen = new Set<string>();
-    const apps: HomeAppItem[] = [];
-    for (const raw of listFrom(grants, 'items', 'grants')) {
-      const base = appOf(raw);
-      if (!base || seen.has(base.clientId)) continue;
-      seen.add(base.clientId);
-      const agents = Array.from(agentsById.values())
-        .filter((agent) => agent.oauthClientId === base.clientId)
-        .map(({ oauthClientId: _drop, ...agent }) => agent);
-      apps.push({
-        ...base,
-        agents,
-        installedOnAgentIds: installsByApp.get(base.clientId) ?? [],
-      });
-    }
+    const apps: HomeAppItem[] = Array.from(appsById.values()).map((app) => ({
+      clientId: app.clientId,
+      name: app.name,
+      logoUrl: app.logoUrl,
+      homepageUrl: app.homepageUrl,
+      tagline: app.tagline,
+      agents: Array.from(app.agents.values()),
+      installedOnAgentIds: Array.from(app.installedOnAgentIds),
+    }));
 
     // App logos are region-relative paths (`/public-files/...`). Absolutize them
     // (or resolve a legacy file id) so the browser can cache the image normally;
@@ -178,12 +217,16 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
       })),
     );
 
-    return withLogos.length
-      ? {
-          status: 'ok',
-          data: withLogos,
-          partial: !orgAgents.ok || !publicAgents.ok || !installs.ok,
-        }
-      : { status: 'empty', data: [] };
+    if (!withLogos.length) {
+      // Every identity failed: surface the first access error so the renderer can
+      // show the install/grant rail instead of a silent empty block.
+      if (firstError && failed === identities.length) throw firstError;
+      return { status: 'empty', data: [], partial: failed > 0 };
+    }
+    return {
+      status: 'ok',
+      data: withLogos,
+      partial: failed > 0 || anyAgentRailFailed,
+    };
   },
 };

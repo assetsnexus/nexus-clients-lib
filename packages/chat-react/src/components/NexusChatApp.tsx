@@ -37,6 +37,7 @@ import type { ChatSlots } from '../slots.js';
 import {
   homeCacheFromAdapter,
   type HomeCache,
+  type HomeIdentityRef,
   type HomeLayoutConfig,
   type HomePermissionGap,
   type HomeWidgetDefinition,
@@ -853,6 +854,52 @@ export function NexusChatApp({
       };
     },
     [homeIdentitySession, currentUserId, locale],
+  );
+  /** Every identity the shell manages, so org applets are never gated by the
+   * private identity being active. */
+  const homeIdentities = useMemo<HomeIdentityRef[]>(() => {
+    const rows = identities
+      .filter((item) => Boolean(item.token))
+      .map((item) => ({
+        key: item.key,
+        label: item.label,
+        userId: item.userId,
+        orgId: item.orgId ?? undefined,
+        role: item.role ?? undefined,
+        kind: (item.orgId ? 'org' : 'private') as 'org' | 'private',
+      }));
+    if (rows.length) return rows;
+    return [
+      {
+        key: homeIdentity.key,
+        label: homeIdentity.orgId ? 'Organisation' : 'Private',
+        userId: homeIdentity.userId,
+        orgId: homeIdentity.orgId,
+        kind: homeIdentity.orgId ? 'org' : 'private',
+      },
+    ];
+  }, [identities, homeIdentity]);
+  const homeSendAs = useCallback(
+    async (key: string, command: string, payload?: Record<string, unknown>) => {
+      const region = client as
+        | (CommandClient & { updateAuth?: (next: { identity?: Record<string, unknown> }) => void })
+        | undefined;
+      if (!region) throw new Error('The chat client is not connected');
+      const session = identities.find((item) => item.key === key);
+      if (session && region.updateAuth) {
+        region.updateAuth({
+          identity: {
+            token: session.token,
+            userId: session.userId,
+            orgId: session.orgId,
+            role: session.role,
+            deviceId: session.deviceId,
+          },
+        });
+      }
+      return region.send(command, payload);
+    },
+    [client, identities],
   );
   const homeCommand = useMemo<CommandClient>(() => {
     const region = client as
@@ -2500,6 +2547,8 @@ export function NexusChatApp({
                 chat={chat}
                 client={homeCommand}
                 identity={homeIdentity}
+                identities={homeIdentities}
+                sendAs={homeSendAs}
                 cache={effectiveHomeCache}
                 publicFilesBaseUrl={
                   homePublicFilesBaseUrl ?? createOptions?.publicFilesBaseUrl ?? undefined

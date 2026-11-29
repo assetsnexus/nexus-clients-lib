@@ -66,6 +66,12 @@ export type ChatHomeProps = Record<string, unknown> & {
   chat?: import('@nexus/chat-core').NexusChat;
   client: import('@nexus/chat-core').CommandClient;
   identity: import('@nexus/chat-home').HomeIdentity;
+  identities?: import('@nexus/chat-home').HomeIdentityRef[];
+  sendAs?: (
+    identityKey: string,
+    command: string,
+    payload?: Record<string, unknown>,
+  ) => Promise<unknown>;
   cache: import('@nexus/chat-home').HomeCache;
   publicFilesBaseUrl?: string;
   layout?: import('@nexus/chat-home').HomeLayoutConfig;

@@ -1,5 +1,13 @@
 import type { HomeWidgetDefinition, HomeWidgetLoadResult } from '../contracts.js';
 import { asRecord, firstStr, iso, listFrom, str, unwrapCommandResult } from '../command.js';
+import {
+  appletIdentities,
+  dedupeBy,
+  fanOutIdentities,
+  sendAsIdentity,
+  sortByDateDesc,
+} from '../identities.js';
+import type { HomeIdentityRef } from '../contracts.js';
 
 export type HomeWorkKind = 'task' | 'note' | 'crm';
 export type HomeWorkVariant = 'tasks' | 'notes' | 'crm';
@@ -14,6 +22,9 @@ export type HomeWorkItem = {
   dueAt?: string;
   updatedAt?: string;
   deepLink?: string;
+  /** Identity (private context / org membership) the row came from. */
+  identityKey?: string;
+  identityLabel?: string;
 };
 
 export const WORK_VARIANTS = [
@@ -85,23 +96,25 @@ function crmOf(raw: unknown): HomeWorkItem | null {
   };
 }
 
-function orgGap(
-  kind: HomeWorkVariant,
-): HomeWidgetLoadResult<HomeWorkItem[]> {
+function withIdentity(item: HomeWorkItem, identity: HomeIdentityRef): HomeWorkItem {
+  return { ...item, identityKey: identity.key, identityLabel: identity.label };
+}
+
+function orgGap(kind: HomeWorkVariant): HomeWidgetLoadResult<HomeWorkItem[]> {
   return {
     status: 'permission',
     data: [],
     gap: {
       kind: 'org_access',
-      message: `${kind} are only available inside an organisation.`,
+      message: `${kind} need an organisation membership on this client.`,
     },
   };
 }
 
 /**
- * Tabbed "work" block: recent tasks, notes and CRM activity. Each variant hits
- * the module that owns the data; the future object-type rail replaces the tasks
- * variant's source with `anx.objects.list` without changing the renderer.
+ * Tabbed "work" applet. Org-scoped reads fan out over every org membership the
+ * client manages (the user is not "no org" just because the private identity is
+ * active); notes fan out over private + org so both scopes contribute.
  */
 export const workWidget: HomeWidgetDefinition<HomeWorkItem[]> = {
   id: 'work',
@@ -114,42 +127,61 @@ export const workWidget: HomeWidgetDefinition<HomeWorkItem[]> = {
     const variant = (opts?.variant || 'tasks') as HomeWorkVariant;
 
     if (variant === 'notes') {
-      const payload = unwrapCommandResult(
-        await ctx.command.send('anx.notes.list', { limit: 6 }),
+      const identities = appletIdentities(ctx, 'all');
+      const out = await fanOutIdentities(identities, async (identity) => {
+        const payload = unwrapCommandResult(
+          await sendAsIdentity(ctx, identity, 'anx.notes.list', { limit: 6 }),
+        );
+        return listFrom(payload)
+          .map(noteOf)
+          .filter((item): item is HomeWorkItem => item !== null)
+          .map((item) => withIdentity(item, identity));
+      });
+      const items = sortByDateDesc(dedupeBy(out.items, (item) => item.id), (item) => item.updatedAt).slice(
+        0,
+        6,
       );
-      const items = listFrom(payload)
-        .map(noteOf)
-        .filter((item): item is HomeWorkItem => item !== null)
-        .slice(0, 6);
-      return items.length ? { status: 'ok', data: items } : { status: 'empty', data: [] };
+      if (!items.length && out.failed === identities.length && out.error) throw out.error;
+      return items.length
+        ? { status: 'ok', data: items, partial: out.failed > 0 }
+        : { status: 'empty', data: [], partial: out.failed > 0 };
     }
 
-    if (!ctx.identity.orgId) return orgGap(variant);
+    const identities = appletIdentities(ctx, 'org');
+    if (!identities.length) return orgGap(variant);
 
-    if (variant === 'crm') {
+    const command = variant === 'crm' ? 'anx.crm.interaction.recent' : 'anx.tasks.list';
+    const out = await fanOutIdentities(identities, async (identity) => {
       const payload = unwrapCommandResult(
-        await ctx.command.send('anx.crm.interaction.recent', {
-          orgId: ctx.identity.orgId,
+        await sendAsIdentity(ctx, identity, command, {
+          ...(identity.orgId ? { orgId: identity.orgId } : {}),
           limit: 6,
         }),
       );
-      const items = listFrom(payload)
-        .map(crmOf)
+      return listFrom(payload)
+        .map(variant === 'crm' ? crmOf : taskOf)
         .filter((item): item is HomeWorkItem => item !== null)
-        .slice(0, 6);
-      return items.length ? { status: 'ok', data: items } : { status: 'empty', data: [] };
+        .map((item) => withIdentity(item, identity));
+    });
+
+    if (!out.items.length && out.failed === identities.length) {
+      if (out.error) throw out.error;
+      return {
+        status: 'permission',
+        data: [],
+        gap: {
+          kind: 'org_access',
+          message: `Could not read ${variant} for your organisations.`,
+        },
+      };
     }
 
-    const payload = unwrapCommandResult(
-      await ctx.command.send('anx.tasks.list', {
-        orgId: ctx.identity.orgId,
-        limit: 6,
-      }),
-    );
-    const items = listFrom(payload)
-      .map(taskOf)
-      .filter((item): item is HomeWorkItem => item !== null)
-      .slice(0, 6);
-    return items.length ? { status: 'ok', data: items } : { status: 'empty', data: [] };
+    const items = sortByDateDesc(
+      dedupeBy(out.items, (item) => item.id),
+      (item) => item.updatedAt ?? item.dueAt,
+    ).slice(0, 6);
+    return items.length
+      ? { status: 'ok', data: items, partial: out.failed > 0 }
+      : { status: 'empty', data: [], partial: out.failed > 0 };
   },
 };

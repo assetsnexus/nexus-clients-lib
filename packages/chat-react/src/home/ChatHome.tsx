@@ -11,6 +11,7 @@ import {
   type HomeCache,
   type HomeFileRef,
   type HomeIdentity,
+  type HomeIdentityRef,
   type HomeLayoutConfig,
   type HomePermissionGap,
   type HomeWidgetContext,
@@ -52,6 +53,14 @@ export type ChatHomeProps = {
   client: CommandClient;
   identity: HomeIdentity;
   cache: HomeCache;
+  /** Every identity the client manages (private + org memberships). */
+  identities?: HomeIdentityRef[];
+  /** Send a command as one of `identities`. */
+  sendAs?: (
+    identityKey: string,
+    command: string,
+    payload?: Record<string, unknown>,
+  ) => Promise<unknown>;
   /** Region/gateway base URL for `/public-files/...` logos and avatars. */
   publicFilesBaseUrl?: string;
   /** User layout: widget order / hidden ids. */
@@ -145,6 +154,8 @@ export function ChatHome({
   client,
   identity,
   cache,
+  identities,
+  sendAs,
   publicFilesBaseUrl,
   layout,
   widgets,
@@ -177,6 +188,22 @@ export function ChatHome({
   onErrorRef.current = onError;
   const onActionPerformedRef = useRef(onActionPerformed);
   onActionPerformedRef.current = onActionPerformed;
+  const sendAsRef = useRef(sendAs);
+  sendAsRef.current = sendAs;
+  const identitiesSignature = (identities ?? [])
+    .map((row) => `${row.key}:${row.kind}:${row.orgId ?? ''}`)
+    .join('|');
+  const stableIdentities = useMemo<HomeIdentityRef[] | undefined>(() => {
+    if (!identities?.length) return undefined;
+    return identities.map((row) => ({ ...row }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identitiesSignature]);
+  const cacheScope = stableIdentities?.length
+    ? stableIdentities
+        .map((row) => row.key)
+        .sort()
+        .join(',')
+    : identity.key;
   const stableIdentity = useMemo<HomeIdentity>(
     () => ({
       key: identity.key,
@@ -210,6 +237,7 @@ export function ChatHome({
       command: { send: (command, payload) => client.send(command, payload) },
       cache,
       identity: stableIdentity,
+      identities: stableIdentities,
       publicFilesBaseUrl,
       locale,
       t: label,
@@ -218,9 +246,13 @@ export function ChatHome({
         else if (chat) void openContactThread(chat, agentId);
       },
       openUrl: (url) => onOpenUrlRef.current?.(url),
+      sendAs: (key, command, payload) =>
+        sendAsRef.current
+          ? sendAsRef.current(key, command, payload)
+          : client.send(command, payload),
       now: () => Date.now(),
     }),
-    [client, cache, stableIdentity, publicFilesBaseUrl, locale, label, chat],
+    [client, cache, stableIdentity, stableIdentities, publicFilesBaseUrl, locale, label, chat],
   );
 
   const loadOne = useCallback(
@@ -230,7 +262,7 @@ export function ChatHome({
         ...prev,
         [def.id]: { variant, result: prev[def.id]?.result ?? null, loading: true },
       }));
-      const key = homeCacheKey(def.id, stableIdentity.key, variant);
+      const key = homeCacheKey(def.id, cacheScope, variant);
       const cached = await readCachedHomeWidget(cache, key);
       if (runId !== runIdRef.current) return;
       if (cached) {
@@ -241,7 +273,7 @@ export function ChatHome({
       await writeCachedHomeWidget(cache, key, fresh);
       setStates((prev) => ({ ...prev, [def.id]: { variant, result: fresh, loading: false } }));
     },
-    [cache, ctx, stableIdentity.key],
+    [cache, ctx, cacheScope],
   );
 
   const loadAll = useCallback(() => {
@@ -515,6 +547,9 @@ function HomeCardBody({
                   ) : null}
                 </div>
                 <div className="nexus-chat-home__row-meta">
+                  {text(item.identityLabel) ? (
+                    <span className="nexus-chat-home__identity">{String(item.identityLabel)}</span>
+                  ) : null}
                   {when ? <span>{when}</span> : null}
                   {!read && markRead ? (
                     <button
@@ -651,6 +686,9 @@ function HomeCardBody({
                 {subtitle ? <span className="nexus-chat-home__muted">{subtitle}</span> : null}
               </button>
               <div className="nexus-chat-home__row-meta">
+                {text(item.identityLabel) ? (
+                  <span className="nexus-chat-home__identity">{String(item.identityLabel)}</span>
+                ) : null}
                 {text(item.status) ? <span>{String(item.status)}</span> : null}
                 {when ? <span>{when}</span> : null}
                 {actions.map((action) => (

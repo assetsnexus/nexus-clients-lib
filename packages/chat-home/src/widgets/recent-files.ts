@@ -1,4 +1,5 @@
 import type { HomeWidgetContext, HomeWidgetDefinition, HomeWidgetLoadResult } from '../contracts.js';
+import type { HomeIdentityRef } from '../contracts.js';
 import {
   asRecord,
   firstStr,
@@ -8,6 +9,14 @@ import {
   unwrapCommandResult,
 } from '../command.js';
 import { resolvePublicAssetUrl } from '../assets.js';
+import {
+  appletIdentities,
+  dedupeBy,
+  fanOutIdentities,
+  sendAsIdentity,
+  sendAsIdentityKey,
+  sortByDateDesc,
+} from '../identities.js';
 
 export type HomeFileSource = 'storage' | 'workspace' | 'data_room';
 
@@ -27,6 +36,9 @@ export type HomeRecentFileItem = {
   url?: string;
   /** Agent-recognisable open path (`bfstorage://<workspaceId>/<fileId>`). */
   openPath?: string;
+  /** Identity (private context / org membership) the file belongs to. */
+  identityKey?: string;
+  identityLabel?: string;
 };
 
 function toItem(raw: unknown): HomeRecentFileItem | null {
@@ -60,40 +72,46 @@ async function settle<T>(fn: () => Promise<T>): Promise<T | null> {
 }
 
 /**
- * Resolve workspace/data-room names for the visible files. Both lists are
- * best-effort: a failed lookup leaves the row labelled by its raw source kind
- * rather than hiding the file.
+ * Names of this identity's workspaces and data rooms, keyed by
+ * `identityKey|workspaceId` so ids from different orgs cannot collide.
  */
-async function loadSourceNames(ctx: HomeWidgetContext): Promise<Map<string, SourceInfo>> {
+async function loadSourceNames(
+  ctx: HomeWidgetContext,
+  identity: HomeIdentityRef,
+): Promise<Map<string, SourceInfo>> {
   const map = new Map<string, SourceInfo>();
   const [workspaces, rooms] = await Promise.all([
     settle(() =>
-      ctx.command
-        .send('anx.workspace.list.all', { limit: 100, visibility: 'all' })
-        .then(unwrapCommandResult),
+      sendAsIdentity(ctx, identity, 'anx.workspace.list.all', {
+        limit: 100,
+        visibility: 'all',
+      }).then(unwrapCommandResult),
     ),
-    settle(() => ctx.command.send('anx.data-room.list', { limit: 100 }).then(unwrapCommandResult)),
+    settle(() =>
+      sendAsIdentity(ctx, identity, 'anx.data-room.list', {
+        limit: 100,
+      }).then(unwrapCommandResult),
+    ),
   ]);
 
   for (const raw of listFrom(workspaces, 'workspaces')) {
     const rec = asRecord(raw);
     const id = firstStr(rec.id, rec._id, rec.workspaceId);
     const name = firstStr(rec.name, rec.title);
-    if (id && name) map.set(id, { kind: 'workspace', name });
+    if (id && name) map.set(`${identity.key}|${id}`, { kind: 'workspace', name });
   }
   for (const raw of listFrom(rooms, 'dataRooms', 'rooms')) {
     const rec = asRecord(raw);
     const id = firstStr(rec.id, rec._id, rec.dataRoomId);
     const name = firstStr(rec.name, rec.title);
-    if (id && name) map.set(id, { kind: 'data_room', name });
+    if (id && name) map.set(`${identity.key}|${id}`, { kind: 'data_room', name });
   }
   return map;
 }
 
 /**
- * Recently touched files for the caller's storage, each labelled with its
- * source (plain storage / workspace / data room) so the row can say where it
- * lives. The list command is tenant-scoped from the identity.
+ * Recently touched files across the caller's private storage and every org
+ * membership, each labelled with its source (storage / workspace / data room).
  */
 export const recentFilesWidget: HomeWidgetDefinition<HomeRecentFileItem[]> = {
   id: 'recent-files',
@@ -101,21 +119,45 @@ export const recentFilesWidget: HomeWidgetDefinition<HomeRecentFileItem[]> = {
   order: 40,
   refreshOn: ['file', 'storage'],
   async load(ctx): Promise<HomeWidgetLoadResult<HomeRecentFileItem[]>> {
-    const payload = unwrapCommandResult(
-      await ctx.command.send('anx.file.list', { limit: 6 }),
-    );
-    const items = listFrom(payload)
-      .map(toItem)
-      .filter((item): item is HomeRecentFileItem => item !== null)
-      .slice(0, 6);
-    if (!items.length) return { status: 'empty', data: [] };
+    const identities = appletIdentities(ctx, 'all');
+    const out = await fanOutIdentities(identities, async (identity) => {
+      const payload = unwrapCommandResult(
+        await sendAsIdentity(ctx, identity, 'anx.file.list', { limit: 6 }),
+      );
+      return listFrom(payload)
+        .map(toItem)
+        .filter((item): item is HomeRecentFileItem => item !== null)
+        .map((item) => ({
+          ...item,
+          identityKey: identity.key,
+          identityLabel: identity.label,
+        }));
+    });
 
-    const needsLookup = items.some((item) => item.workspaceId);
-    const names = needsLookup ? await loadSourceNames(ctx) : new Map<string, SourceInfo>();
+    const items = sortByDateDesc(
+      dedupeBy(out.items, (item) => item.id),
+      (item) => item.updatedAt,
+    ).slice(0, 6);
+    if (!items.length) {
+      if (out.failed === identities.length && out.error) throw out.error;
+      return { status: 'empty', data: [], partial: out.failed > 0 };
+    }
+
+    const identityByKey = new Map(identities.map((identity) => [identity.key, identity]));
+    const workspaceKeys = Array.from(
+      new Set(items.filter((item) => item.workspaceId).map((item) => item.identityKey)),
+    ).filter((key): key is string => Boolean(key));
+    const sourceMaps = new Map<string, Map<string, SourceInfo>>();
+    await Promise.all(
+      workspaceKeys.map(async (key) => {
+        const identity = identityByKey.get(key);
+        if (identity) sourceMaps.set(key, await loadSourceNames(ctx, identity));
+      }),
+    );
 
     const labelled = items.map((item) => {
-      if (!item.workspaceId) return item;
-      const hit = names.get(item.workspaceId);
+      if (!item.workspaceId || !item.identityKey) return item;
+      const hit = sourceMaps.get(item.identityKey)?.get(`${item.identityKey}|${item.workspaceId}`);
       return {
         ...item,
         source: hit?.kind ?? 'workspace',
@@ -130,7 +172,9 @@ export const recentFilesWidget: HomeWidgetDefinition<HomeRecentFileItem[]> = {
         try {
           const body = asRecord(
             unwrapCommandResult(
-              await ctx.command.send('anx.file.display-url', { fileId: item.id }),
+              await sendAsIdentityKey(ctx, item.identityKey, 'anx.file.display-url', {
+                fileId: item.id,
+              }),
             ),
           );
           const url = firstStr(body.url, body.publicUrl, body.downloadUrl);
@@ -143,6 +187,6 @@ export const recentFilesWidget: HomeWidgetDefinition<HomeRecentFileItem[]> = {
       }),
     );
 
-    return { status: 'ok', data: withUrls };
+    return { status: 'ok', data: withUrls, partial: out.failed > 0 };
   },
 };

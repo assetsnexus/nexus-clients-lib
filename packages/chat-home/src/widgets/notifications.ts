@@ -14,6 +14,13 @@ import {
   unwrapCommandResult,
 } from '../command.js';
 import { resolveLogoUrl } from '../assets.js';
+import {
+  appletIdentities,
+  dedupeBy,
+  sendAsIdentity,
+  sendAsIdentityKey,
+  sortByDateDesc,
+} from '../identities.js';
 
 export type HomeNotificationItem = {
   id: string;
@@ -33,6 +40,9 @@ export type HomeNotificationItem = {
   deepLink?: string;
   appId?: string;
   actionCount?: number;
+  /** Identity (private context / org membership) the row came from. */
+  identityKey?: string;
+  identityLabel?: string;
 };
 
 const DEEP_LINK_KEYS = ['deepLink', 'deep_link', 'url', 'link', 'href'];
@@ -146,7 +156,7 @@ function markReadAction(item: HomeNotificationItem): HomeWidgetItemAction[] {
       id: 'mark-read',
       titleKey: 'home.notifications.markRead',
       async perform(ctx) {
-        await ctx.command.send('anx.notification.mark-read', {
+        await sendAsIdentityKey(ctx, item.identityKey, 'anx.notification.mark-read', {
           notificationId: item.id,
         });
       },
@@ -155,10 +165,9 @@ function markReadAction(item: HomeNotificationItem): HomeWidgetItemAction[] {
 }
 
 /**
- * Latest notifications for the active identity, portal-style (priority badge,
- * source, body, mark read). Only the newest four are shown; `total` drives the
- * renderer's "Show all" footer. The region scopes the org/user rail from the
- * caller identity, so this never enumerates another org's inbox.
+ * Latest notifications across every identity the client manages (private + org
+ * memberships), portal-style (priority badge, source, body, mark read). Only the
+ * newest four are shown; `total` drives the renderer's "Show all" footer.
  */
 export const notificationsWidget: HomeWidgetDefinition<HomeNotificationItem[]> = {
   id: 'notifications',
@@ -167,19 +176,52 @@ export const notificationsWidget: HomeWidgetDefinition<HomeNotificationItem[]> =
   refreshOn: ['notification', 'notification:unread'],
   itemActions: (item) => markReadAction(item as HomeNotificationItem),
   async load(ctx): Promise<HomeWidgetLoadResult<HomeNotificationItem[]>> {
-    const payload = unwrapCommandResult(
-      await ctx.command.send('anx.notification.list', { limit: 4 }),
+    const identities = appletIdentities(ctx, 'all');
+    const merged: HomeNotificationItem[] = [];
+    let total = 0;
+    let failed = 0;
+    let firstError: unknown;
+
+    await Promise.all(
+      identities.map(async (identity) => {
+        try {
+          const payload = unwrapCommandResult(
+            await sendAsIdentity(ctx, identity, 'anx.notification.list', { limit: 4 }),
+          );
+          const rows = listFrom(payload, 'notifications')
+            .map(toItem)
+            .filter((item): item is HomeNotificationItem => item !== null)
+            .map((item) => ({
+              ...item,
+              identityKey: identity.key,
+              identityLabel: identity.label,
+            }));
+          merged.push(...rows);
+          total += num(asRecord(payload).total) ?? rows.length;
+        } catch (error) {
+          failed += 1;
+          if (!firstError) firstError = error;
+        }
+      }),
     );
-    const items = (
-      await hydrateSourceAvatars(
-        listFrom(payload, 'notifications')
-          .map(toItem)
-          .filter((item): item is HomeNotificationItem => item !== null),
-        ctx,
-      )
+
+    const items = sortByDateDesc(
+      dedupeBy(merged, (item) => item.id),
+      (item) => item.createdAt,
     ).slice(0, 4);
-    const total = num(asRecord(payload).total);
-    if (!items.length) return { status: 'empty', data: [], total: 0 };
-    return { status: 'ok', data: items, ...(total !== undefined ? { total } : {}) };
+    const hydrated = await hydrateSourceAvatars(items, ctx);
+
+    if (!hydrated.length) {
+      // All identities denied: let the renderer show the grant rail rather than
+      // an empty inbox that looks like "no notifications".
+      if (firstError && failed === identities.length) throw firstError;
+      return { status: 'empty', data: [], total: 0, partial: failed > 0 };
+    }
+    return {
+      status: 'ok',
+      data: hydrated,
+      total: Math.max(total, hydrated.length),
+      partial: failed > 0,
+    };
   },
 };

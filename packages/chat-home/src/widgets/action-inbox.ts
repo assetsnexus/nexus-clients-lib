@@ -1,5 +1,6 @@
 import type { HomeWidgetDefinition, HomeWidgetLoadResult } from '../contracts.js';
 import { asRecord, firstStr, iso, listFrom, unwrapCommandResult } from '../command.js';
+import { appletIdentities, dedupeBy, fanOutIdentities, sendAsIdentity } from '../identities.js';
 
 export type HomeActionItem = {
   id: string;
@@ -11,6 +12,8 @@ export type HomeActionItem = {
   dueAt?: string;
   deepLink?: string;
   actions: string[];
+  identityKey?: string;
+  identityLabel?: string;
 };
 
 function toItem(raw: unknown): HomeActionItem | null {
@@ -47,13 +50,24 @@ export const actionInboxWidget: HomeWidgetDefinition<HomeActionItem[]> = {
   defaultVisible: false,
   refreshOn: ['approval', 'notification', 'security'],
   async load(ctx): Promise<HomeWidgetLoadResult<HomeActionItem[]>> {
-    const payload = unwrapCommandResult(
-      await ctx.command.send('anx.action-inbox.list', { limit: 6 }),
-    );
-    const items = listFrom(payload)
-      .map(toItem)
-      .filter((item): item is HomeActionItem => item !== null)
-      .slice(0, 6);
-    return items.length ? { status: 'ok', data: items } : { status: 'empty', data: [] };
+    const identities = appletIdentities(ctx, 'all');
+    const out = await fanOutIdentities(identities, async (identity) => {
+      const payload = unwrapCommandResult(
+        await sendAsIdentity(ctx, identity, 'anx.action-inbox.list', { limit: 6 }),
+      );
+      return listFrom(payload)
+        .map(toItem)
+        .filter((item): item is HomeActionItem => item !== null)
+        .map((item) => ({
+          ...item,
+          identityKey: identity.key,
+          identityLabel: identity.label,
+        }));
+    });
+    const items = dedupeBy(out.items, (item) => `${item.source}:${item.id}`).slice(0, 6);
+    if (!items.length && out.failed === identities.length && out.error) throw out.error;
+    return items.length
+      ? { status: 'ok', data: items, partial: out.failed > 0 }
+      : { status: 'empty', data: [], partial: out.failed > 0 };
   },
 };

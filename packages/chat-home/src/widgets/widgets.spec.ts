@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runHomeWidget } from '../cache.js';
 import { HomeCommandError } from '../command.js';
-import type { HomeCache, HomeIdentity, HomeWidgetContext } from '../contracts.js';
+import type { HomeCache, HomeIdentity, HomeIdentityRef, HomeWidgetContext } from '../contracts.js';
 import { notificationsWidget } from './notifications.js';
 import { appsWidget } from './apps.js';
 import { workWidget } from './work.js';
@@ -43,6 +43,100 @@ function ctx(
 const ok = (responseObject: unknown) => ({
   responseCode: 200,
   responseObject,
+});
+
+describe('multi-identity applets', () => {
+  const priv: HomeIdentityRef = {
+    key: 'u1:private',
+    label: 'Private',
+    userId: 'u1',
+    kind: 'private',
+  };
+  const orgA: HomeIdentityRef = {
+    key: 'u1:orgA',
+    label: 'Org A',
+    userId: 'u1',
+    orgId: 'orgA',
+    kind: 'org',
+  };
+  const orgB: HomeIdentityRef = {
+    key: 'u1:orgB',
+    label: 'Org B',
+    userId: 'u1',
+    orgId: 'orgB',
+    kind: 'org',
+  };
+
+  function multiCtx() {
+    const calls: Array<{ key: string; command: string }> = [];
+    const context = ctx(
+      {},
+      { key: 'u1:private', userId: 'u1' },
+      {
+        identities: [priv, orgA, orgB],
+        sendAs: async (key: string, command: string) => {
+          calls.push({ key, command });
+          if (command === 'anx.tasks.list') {
+            return ok({ items: [{ id: `task-${key}`, title: `Task ${key}` }] });
+          }
+          if (command === 'anx.notes.list') {
+            return ok({ items: [{ id: `note-${key}`, title: `Note ${key}` }] });
+          }
+          if (command === 'anx.notification.list') {
+            return ok({
+              notifications: [
+                { _id: `n-${key}`, title: `N ${key}`, createdAt: '2026-01-01T00:00:00.000Z' },
+              ],
+              total: 1,
+            });
+          }
+          if (command === 'anx.file.list') {
+            return ok({ items: [{ _id: `f-${key}`, originalName: `${key}.txt` }] });
+          }
+          if (command === 'anx.file.display-url') return ok({ url: null });
+          return ok({ items: [] });
+        },
+      },
+    );
+    return { context, calls };
+  }
+
+  it('org applets query every org membership, not the private identity', async () => {
+    const { context, calls } = multiCtx();
+    const out = await runHomeWidget(workWidget, context, { variant: 'tasks' });
+    expect(out.status).toBe('ok');
+    expect(out.data?.map((row) => row.id).sort()).toEqual(['task-u1:orgA', 'task-u1:orgB']);
+    expect(out.data?.map((row) => row.identityLabel).sort()).toEqual(['Org A', 'Org B']);
+    expect(calls.map((c) => c.key).sort()).toEqual(['u1:orgA', 'u1:orgB']);
+  });
+
+  it('notes fan out over private + org identities', async () => {
+    const { context, calls } = multiCtx();
+    const out = await runHomeWidget(workWidget, context, { variant: 'notes' });
+    expect(out.status).toBe('ok');
+    expect(out.data).toHaveLength(3);
+    expect(calls.map((c) => c.key).sort()).toEqual(['u1:orgA', 'u1:orgB', 'u1:private']);
+  });
+
+  it('notifications merge and dedupe across identities', async () => {
+    const { context } = multiCtx();
+    const out = await runHomeWidget(notificationsWidget, context);
+    expect(out.status).toBe('ok');
+    expect(out.data).toHaveLength(3);
+    expect(out.total).toBe(3);
+    expect(out.data?.map((row) => row.identityLabel).sort()).toEqual([
+      'Org A',
+      'Org B',
+      'Private',
+    ]);
+  });
+
+  it('recent files merge across identities', async () => {
+    const { context } = multiCtx();
+    const out = await runHomeWidget(recentFilesWidget, context);
+    expect(out.status).toBe('ok');
+    expect(out.data).toHaveLength(3);
+  });
 });
 
 describe('notifications widget', () => {

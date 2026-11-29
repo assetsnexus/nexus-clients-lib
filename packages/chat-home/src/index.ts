@@ -4,6 +4,7 @@ export * from './permissions.js';
 export * from './cache.js';
 export * from './adapter.js';
 export * from './assets.js';
+export * from './identities.js';
 export * from './registry.js';
 
 export * from './widgets/notifications.js';
@@ -11,6 +12,24 @@ export * from './widgets/apps.js';
 export * from './widgets/work.js';
 export * from './widgets/recent-files.js';
 export * from './widgets/action-inbox.js';
+
+/* Applet-named aliases — the public name for a home card. */
+export {
+  defineHomeWidget as defineHomeApplet,
+  getHomeWidgets as getHomeApplets,
+  registerHomeWidget as registerHomeApplet,
+  registerHomeWidgets as registerHomeApplets,
+  resetHomeWidgets as resetHomeApplets,
+  resolveHomeLayout as resolveHomeAppletLayout,
+} from './registry.js';
+export {
+  HOME_CACHE_TTL_MS,
+  homeCacheKey as homeAppletCacheKey,
+  loadHomeWidget as loadHomeApplet,
+  readCachedHomeWidget as readCachedHomeApplet,
+  runHomeWidget as runHomeApplet,
+  writeCachedHomeWidget as writeCachedHomeApplet,
+} from './cache.js';
 
 import type { HomeWidgetDefinition } from './contracts.js';
 import { registerHomeWidgets } from './registry.js';
@@ -32,10 +51,18 @@ export const NATIVE_HOME_WIDGETS: HomeWidgetDefinition[] = [
   actionInboxWidget,
 ];
 
+/** Applet-named alias for the native set. */
+export const NATIVE_HOME_APPLETS = NATIVE_HOME_WIDGETS;
+
 /**
  * Idempotently register the native set. Hosts that want a fully custom home can
  * register their own widgets instead and never call this.
  */
 export function registerNativeHomeWidgets(): void {
   registerHomeWidgets(NATIVE_HOME_WIDGETS);
+}
+
+/** Applet-named alias for registering the native set. */
+export function registerNativeHomeApplets(): void {
+  registerNativeHomeWidgets();
 }
