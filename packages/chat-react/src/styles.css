@@ -4365,7 +4365,11 @@
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  object-fit: cover;
+  /* Wordmarks (e.g. Xcamp) must fit inside the icon box, not be cropped. */
+  object-fit: contain;
+  box-sizing: border-box;
+  padding: 2px;
+  background: color-mix(in srgb, var(--nx-chat-text, #e8eaef) 6%, transparent);
   flex: none;
 }
 .nexus-chat-home__logo--fallback {
@@ -4398,6 +4402,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
+  padding: 0;
   background: color-mix(in srgb, var(--nx-chat-accent, #5b8def) 18%, var(--nx-chat-surface, #1a1d27));
   color: var(--nx-chat-text, #e8eaef);
   font-size: 12px;
