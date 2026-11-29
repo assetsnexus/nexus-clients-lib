@@ -33,6 +33,11 @@ const DEFAULT_LABELS: Record<string, string> = {
   'home.grant': 'Grant access',
   'home.notifications.title': 'Notifications',
   'home.notifications.markRead': 'Mark read',
+  'home.notifications.unread': 'unread',
+  'home.notifications.important': 'important',
+  'home.notifications.on': 'On',
+  'home.notifications.off': 'Off',
+  'home.notifications.configure': 'Notification settings',
   'home.apps.title': 'Apps',
   'home.apps.chat': 'Chat',
   'home.apps.open': 'Open',
@@ -63,6 +68,8 @@ export type ChatHomeProps = {
   ) => Promise<unknown>;
   /** Region/gateway base URL for `/public-files/...` logos and avatars. */
   publicFilesBaseUrl?: string;
+  /** Portal origin for `/static/...` app assets. */
+  portalBaseUrl?: string;
   /** User layout: widget order / hidden ids. */
   layout?: HomeLayoutConfig;
   /** Extra applets (the public name for a home widget). */
@@ -86,6 +93,12 @@ export type ChatHomeProps = {
   onOpenWidget?: (widgetId: string) => void;
   /** Called after a per-item action succeeds (e.g. mark-read → refresh a badge). */
   onActionPerformed?: (widgetId: string, actionId: string) => void;
+  /** OS/browser notification rail state (not chat activity). */
+  notificationsEnabled?: boolean;
+  /** Toggle the OS/browser notification rail. */
+  onToggleNotifications?: (enabled: boolean) => void;
+  /** Open the client's notification settings (client-specific). */
+  onConfigureNotifications?: () => void;
   /** Existing install rail: open the portal app install page. */
   onInstallApp?: (clientId: string) => void;
   /** Existing grant rail: open the elevation / permissions prompt. */
@@ -159,6 +172,7 @@ export function ChatHome({
   identities,
   sendAs,
   publicFilesBaseUrl,
+  portalBaseUrl,
   layout,
   applets,
   widgets,
@@ -171,6 +185,9 @@ export function ChatHome({
   onOpenFile,
   onOpenWidget,
   onActionPerformed,
+  notificationsEnabled,
+  onToggleNotifications,
+  onConfigureNotifications,
   onInstallApp,
   onGrant,
   onError,
@@ -243,6 +260,7 @@ export function ChatHome({
       identity: stableIdentity,
       identities: stableIdentities,
       publicFilesBaseUrl,
+      portalBaseUrl,
       locale,
       t: label,
       openConversation: (agentId) => {
@@ -256,7 +274,7 @@ export function ChatHome({
           : client.send(command, payload),
       now: () => Date.now(),
     }),
-    [client, cache, stableIdentity, stableIdentities, publicFilesBaseUrl, locale, label, chat],
+    [client, cache, stableIdentity, stableIdentities, publicFilesBaseUrl, portalBaseUrl, locale, label, chat],
   );
 
   const loadOne = useCallback(
@@ -366,6 +384,41 @@ export function ChatHome({
             <section className="nexus-chat-home__card" key={def.id} aria-label={label(def.titleKey)}>
               <header className="nexus-chat-home__card-head">
                 <h3>{label(def.titleKey)}</h3>
+                {def.id === 'notifications' ? (
+                  <div className="nexus-chat-home__card-actions">
+                    {typeof notificationsEnabled === 'boolean' ? (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={notificationsEnabled}
+                        className={`nexus-chat-home__switch${
+                          notificationsEnabled ? ' is-on' : ''
+                        }`}
+                        title={label('home.notifications.configure')}
+                        onClick={() => onToggleNotifications?.(!notificationsEnabled)}
+                        disabled={!onToggleNotifications}
+                      >
+                        <span className="nexus-chat-home__switch-knob" aria-hidden="true" />
+                        <span>
+                          {label(
+                            notificationsEnabled ? 'home.notifications.on' : 'home.notifications.off',
+                          )}
+                        </span>
+                      </button>
+                    ) : null}
+                    {onConfigureNotifications ? (
+                      <button
+                        type="button"
+                        className="nexus-chat-home__iconbtn"
+                        title={label('home.notifications.configure')}
+                        aria-label={label('home.notifications.configure')}
+                        onClick={onConfigureNotifications}
+                      >
+                        <span aria-hidden="true">⚙</span>
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
                 {def.variants?.length ? (
                   <div className="nexus-chat-home__variants" role="tablist">
                     {def.variants.map((variant) => (
@@ -475,24 +528,49 @@ function HomeCardBody({
       </div>
     );
   }
-  if (result.status === 'empty') {
-    return <p className="nexus-chat-home__muted">{label('home.empty')}</p>;
-  }
-
   const items = asItems(result.data);
   const actionsFor = (item: unknown): HomeWidgetItemAction[] =>
     def.itemActions?.(item) ?? [];
+  const stats = result.stats ?? [];
+  const showAll =
+    result.total !== undefined && result.total > items.length && Boolean(onOpenWidget);
   const footer =
-    result.total !== undefined && result.total > items.length ? (
-      <button
-        type="button"
-        className="nexus-chat-home__showall"
-        onClick={() => onOpenWidget?.(def.id)}
-        disabled={!onOpenWidget}
-      >
-        {label('home.showAll')}
-      </button>
+    stats.length || showAll ? (
+      <div className="nexus-chat-home__footer">
+        {stats.length ? (
+          <div className="nexus-chat-home__stats">
+            {stats.map((stat) => (
+              <span
+                key={stat.id}
+                className={`nexus-chat-home__stat nexus-chat-home__stat--${
+                  stat.tone ?? 'muted'
+                }`}
+              >
+                <strong>{stat.value}</strong> {label(stat.labelKey)}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {showAll ? (
+          <button
+            type="button"
+            className="nexus-chat-home__showall"
+            onClick={() => onOpenWidget?.(def.id)}
+          >
+            {label('home.showAll')}
+          </button>
+        ) : null}
+      </div>
     ) : null;
+
+  if (result.status === 'empty') {
+    return (
+      <>
+        <p className="nexus-chat-home__muted">{label('home.empty')}</p>
+        {footer}
+      </>
+    );
+  }
 
   if (def.id === 'notifications') {
     return (

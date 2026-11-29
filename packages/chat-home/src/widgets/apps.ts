@@ -204,14 +204,36 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
       installedOnAgentIds: Array.from(app.installedOnAgentIds),
     }));
 
-    // App logos are region-relative paths (`/public-files/...`). Absolutize them
-    // (or resolve a legacy file id) so the browser can cache the image normally;
-    // a bare path against the app origin is what renders as a broken placeholder.
+    // App logos are region-relative paths (`/public-files/...`) or portal
+    // assets (`/static/...`). Absolutize them against the right origin (or
+    // resolve a legacy file id) so the browser can cache the image normally; a
+    // bare path against the app origin is what renders as a broken placeholder.
+    const brandingLogos = new Map<string, string>();
+    await Promise.all(
+      apps
+        .filter((app) => !app.logoUrl)
+        .map(async (app) => {
+          try {
+            const body = asRecord(
+              unwrapCommandResult(
+                await ctx.command.send('anx.oauth2.client.public-branding', {
+                  clientId: app.clientId,
+                }),
+              ),
+            );
+            const ref = firstStr(body.logoFileRef, body.logoUrl);
+            if (ref) brandingLogos.set(app.clientId, ref);
+          } catch {
+            // A missing logo falls back to the app's initials.
+          }
+        }),
+    );
     const withLogos = await Promise.all(
       apps.map(async (app) => ({
         ...app,
-        logoUrl: await resolveLogoUrl(app.logoUrl, {
+        logoUrl: await resolveLogoUrl(app.logoUrl || brandingLogos.get(app.clientId), {
           baseUrl: ctx.publicFilesBaseUrl,
+          portalBaseUrl: ctx.portalBaseUrl,
           command: ctx.command,
         }),
       })),

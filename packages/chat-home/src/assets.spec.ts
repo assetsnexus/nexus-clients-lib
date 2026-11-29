@@ -25,6 +25,12 @@ describe('resolvePublicAssetUrl', () => {
     expect(resolvePublicAssetUrl('/public-files/a.png')).toBe('/public-files/a.png');
     expect(resolvePublicAssetUrl('')).toBeUndefined();
   });
+
+  it('resolves portal-bundled /static assets against the portal origin', () => {
+    expect(
+      resolvePublicAssetUrl('/static/img/oauth/app.png', 'https://region.example', 'https://portal.example'),
+    ).toBe('https://portal.example/static/img/oauth/app.png');
+  });
 });
 
 describe('resolveLogoUrl', () => {

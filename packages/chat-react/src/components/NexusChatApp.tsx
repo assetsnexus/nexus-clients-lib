@@ -171,6 +171,12 @@ export type NexusChatAppProps = {
   homeCache?: HomeCache;
   /** Region base URL for home widget assets; defaults to `createOptions.publicFilesBaseUrl`. */
   homePublicFilesBaseUrl?: string;
+  /** Portal origin for `/static/...` app assets. */
+  homePortalBaseUrl?: string;
+  /** OS/browser notification rail state (not chat activity). */
+  notificationsEnabled?: boolean;
+  onToggleNotifications?: (enabled: boolean) => void;
+  onConfigureNotifications?: () => void;
   /** Open a home deep link (portal/app). */
   onHomeOpenUrl?: (url: string) => void;
   /** "Show all" for a home widget (e.g. open the shell's Notifications view). */
@@ -411,6 +417,10 @@ export function NexusChatApp({
   homeWidgets,
   homeCache,
   homePublicFilesBaseUrl,
+  homePortalBaseUrl,
+  notificationsEnabled,
+  onToggleNotifications,
+  onConfigureNotifications,
   onHomeOpenUrl,
   onHomeOpenWidget,
   onHomeActionPerformed,
@@ -2556,6 +2566,10 @@ export function NexusChatApp({
                 publicFilesBaseUrl={
                   homePublicFilesBaseUrl ?? createOptions?.publicFilesBaseUrl ?? undefined
                 }
+                portalBaseUrl={homePortalBaseUrl}
+                notificationsEnabled={notificationsEnabled}
+                onToggleNotifications={onToggleNotifications}
+                onConfigureNotifications={onConfigureNotifications}
                 layout={homeLayout}
                 applets={homeApplets}
                 widgets={homeWidgets}

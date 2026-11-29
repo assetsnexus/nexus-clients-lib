@@ -179,7 +179,10 @@ export const recentFilesWidget: HomeWidgetDefinition<HomeRecentFileItem[]> = {
           );
           const url = firstStr(body.url, body.publicUrl, body.downloadUrl);
           return url
-            ? { ...item, url: resolvePublicAssetUrl(url, ctx.publicFilesBaseUrl) }
+            ? {
+                ...item,
+                url: resolvePublicAssetUrl(url, ctx.publicFilesBaseUrl, ctx.portalBaseUrl),
+              }
             : item;
         } catch {
           return item;

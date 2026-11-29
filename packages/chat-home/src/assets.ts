@@ -1,7 +1,7 @@
 import { asRecord, firstStr, unwrapCommandResult } from './command.js';
 import type { HomeCommandClient } from './contracts.js';
 
-const DIRECT_URL = /^(https?:\/\/|blob:|data:|bfstorage:\/\/|\/static\/)/i;
+const DIRECT_URL = /^(https?:\/\/|blob:|data:|bfstorage:\/\/)/i;
 const FILE_ID = /^[a-f0-9]{24,32}$/i;
 const BF_STORAGE = /^bfstorage:\/\/(?:[^/]+\/)?([a-f0-9]{24,32})$/i;
 
@@ -22,11 +22,17 @@ export function isFileIdRef(value: string): boolean {
 export function resolvePublicAssetUrl(
   ref: string | undefined,
   baseUrl?: string,
+  portalBaseUrl?: string,
 ): string | undefined {
   const value = (ref ?? '').trim();
   if (!value) return undefined;
   if (DIRECT_URL.test(value)) return value;
   const base = (baseUrl ?? '').trim().replace(/\/+$/, '');
+  const portal = (portalBaseUrl ?? '').trim().replace(/\/+$/, '');
+  // Portal-bundled assets live on the portal origin, not the region gateway.
+  if (value.startsWith('/static/')) {
+    return portal ? `${portal}${value}` : value;
+  }
   if (!base) return value;
   if (value.startsWith('/')) return `${base}${value}`;
   return value;
@@ -50,7 +56,7 @@ function fileIdOf(ref: string): string | undefined {
  */
 export async function resolveLogoUrl(
   ref: string | undefined,
-  opts: { baseUrl?: string; command?: HomeCommandClient },
+  opts: { baseUrl?: string; portalBaseUrl?: string; command?: HomeCommandClient },
 ): Promise<string | undefined> {
   const value = (ref ?? '').trim();
   if (!value) return undefined;
@@ -63,12 +69,12 @@ export async function resolveLogoUrl(
       );
       const body = asRecord(raw);
       const url = firstStr(body.url, body.publicUrl, body.downloadUrl);
-      if (url) return resolvePublicAssetUrl(url, opts.baseUrl);
+      if (url) return resolvePublicAssetUrl(url, opts.baseUrl, opts.portalBaseUrl);
     } catch {
       return undefined;
     }
     return undefined;
   }
 
-  return resolvePublicAssetUrl(value, opts.baseUrl);
+  return resolvePublicAssetUrl(value, opts.baseUrl, opts.portalBaseUrl);
 }

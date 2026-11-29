@@ -184,22 +184,33 @@ describe('notifications widget', () => {
     const out = await runHomeWidget(
       notificationsWidget,
       ctx({
-        'anx.notification.list': () =>
-          ok({
-            notifications: [
-              { _id: 'n1', title: 'Critical', priority: 'highest', body: 'Body' },
-              { _id: 'n2', title: 'High', priority: 'high' },
-              { _id: 'n3', title: 'Normal', priority: 'normal' },
-              { _id: 'n4', title: 'Read', priority: 'low', readAt: '2026-01-01T00:00:00Z' },
-              { _id: 'n5', title: 'Overflow', priority: 'low' },
-            ],
-            total: 9,
-          }),
+        'anx.notification.list': (payload) => {
+          const rows = [
+            { _id: 'n1', title: 'Critical', priority: 'highest', body: 'Body' },
+            { _id: 'n2', title: 'High', priority: 'high' },
+            { _id: 'n3', title: 'Normal', priority: 'normal' },
+            { _id: 'n4', title: 'Read', priority: 'low', readAt: '2026-01-01T00:00:00Z' },
+            { _id: 'n5', title: 'Overflow', priority: 'low' },
+          ];
+          if (payload?.unreadOnly) {
+            return ok({ notifications: rows.filter((row) => !row.readAt), total: 4 });
+          }
+          return ok({ notifications: rows, total: 9 });
+        },
       }),
     );
     expect(out.status).toBe('ok');
     expect(out.data).toHaveLength(4);
     expect(out.total).toBe(9);
+    expect(out.stats).toEqual([
+      { id: 'unread', labelKey: 'home.notifications.unread', value: 4, tone: 'muted' },
+      {
+        id: 'important',
+        labelKey: 'home.notifications.important',
+        value: 2,
+        tone: 'warning',
+      },
+    ]);
     expect(out.data?.[0]).toMatchObject({ id: 'n1', priority: 'highest', attention: true });
     expect(out.data?.[1]).toMatchObject({ id: 'n2', attention: true });
     expect(out.data?.[2]).toMatchObject({ id: 'n3', attention: false });

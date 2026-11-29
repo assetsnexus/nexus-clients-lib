@@ -69,6 +69,8 @@ export type HomeWidgetContext = {
    * is why a logo renders as a broken-image placeholder without it.
    */
   publicFilesBaseUrl?: string;
+  /** Portal origin, for app assets that live on the portal (`/static/...`). */
+  portalBaseUrl?: string;
   /** Chat/shell translator. Widgets pass stable keys (see `HOME_I18N`). */
   t?: (key: string, vars?: Record<string, unknown>) => string;
   /** Resume or start a conversation with an agent (used by the Apps widget). */
@@ -112,11 +114,20 @@ export type HomePermissionGap =
 
 export type HomeWidgetStatus = 'ok' | 'empty' | 'permission' | 'error';
 
+export type HomeWidgetStat = {
+  id: string;
+  labelKey: string;
+  value: number;
+  tone?: 'muted' | 'warning' | 'danger';
+};
+
 export type HomeWidgetResult<D = unknown> = {
   status: HomeWidgetStatus;
   data?: D;
   gap?: HomePermissionGap;
   error?: { code?: string; message: string };
+  /** Small counts shown next to the applet footer (unread, important, …). */
+  stats?: HomeWidgetStat[];
   /**
    * Total rows the source holds (not just the page). Lets a renderer offer a
    * "Show all" footer without a second query.
@@ -211,3 +222,4 @@ export type HomeAppletItemAction = HomeWidgetItemAction;
 export type HomeAppletLayoutConfig = HomeLayoutConfig;
 export type HomeAppletVariant = HomeWidgetVariant;
 export type HomeAppletSnapshot<D = unknown> = HomeWidgetSnapshot<D>;
+export type HomeAppletStat = HomeWidgetStat;

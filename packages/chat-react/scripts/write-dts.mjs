@@ -47,6 +47,10 @@ export type NexusChatAppProps = Record<string, unknown> & {
   /** Shared durable cache for home payloads; defaults to the chat cache. */
   homeCache?: import('@nexus/chat-home').HomeCache;
   homePublicFilesBaseUrl?: string;
+  homePortalBaseUrl?: string;
+  notificationsEnabled?: boolean;
+  onToggleNotifications?: (enabled: boolean) => void;
+  onConfigureNotifications?: () => void;
   onHomeOpenUrl?: (url: string) => void;
   onHomeOpenWidget?: (widgetId: string) => void;
   onHomeActionPerformed?: (widgetId: string, actionId: string) => void;
@@ -76,6 +80,10 @@ export type ChatHomeProps = Record<string, unknown> & {
   ) => Promise<unknown>;
   cache: import('@nexus/chat-home').HomeCache;
   publicFilesBaseUrl?: string;
+  portalBaseUrl?: string;
+  notificationsEnabled?: boolean;
+  onToggleNotifications?: (enabled: boolean) => void;
+  onConfigureNotifications?: () => void;
   layout?: import('@nexus/chat-home').HomeLayoutConfig;
   widgets?: import('@nexus/chat-home').HomeWidgetDefinition[];
   applets?: import('@nexus/chat-home').HomeAppletDefinition[];

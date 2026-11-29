@@ -133,6 +133,7 @@ async function hydrateSourceAvatars(
         );
         const url = await resolveLogoUrl(firstStr(body.logoFileRef, body.logoUrl), {
           baseUrl: ctx.publicFilesBaseUrl,
+          portalBaseUrl: ctx.portalBaseUrl,
           command: ctx.command,
         });
         if (url) resolved.set(appId, url);
@@ -179,16 +180,26 @@ export const notificationsWidget: HomeWidgetDefinition<HomeNotificationItem[]> =
     const identities = appletIdentities(ctx, 'all');
     const merged: HomeNotificationItem[] = [];
     let total = 0;
+    let unreadTotal = 0;
+    let attentionTotal = 0;
     let failed = 0;
     let firstError: unknown;
 
     await Promise.all(
       identities.map(async (identity) => {
         try {
-          const payload = unwrapCommandResult(
-            await sendAsIdentity(ctx, identity, 'anx.notification.list', { limit: 4 }),
-          );
-          const rows = listFrom(payload, 'notifications')
+          const [latest, unread] = await Promise.all([
+            sendAsIdentity(ctx, identity, 'anx.notification.list', { limit: 4 }).then(
+              unwrapCommandResult,
+            ),
+            sendAsIdentity(ctx, identity, 'anx.notification.list', {
+              unreadOnly: true,
+              limit: 50,
+            })
+              .then(unwrapCommandResult)
+              .catch(() => null),
+          ]);
+          const rows = listFrom(latest, 'notifications')
             .map(toItem)
             .filter((item): item is HomeNotificationItem => item !== null)
             .map((item) => ({
@@ -197,7 +208,19 @@ export const notificationsWidget: HomeWidgetDefinition<HomeNotificationItem[]> =
               identityLabel: identity.label,
             }));
           merged.push(...rows);
-          total += num(asRecord(payload).total) ?? rows.length;
+          total += num(asRecord(latest).total) ?? rows.length;
+
+          if (unread) {
+            const unreadItems = listFrom(unread, 'notifications')
+              .map(toItem)
+              .filter((item): item is HomeNotificationItem => item !== null);
+            unreadTotal += num(asRecord(unread).total) ?? unreadItems.length;
+            attentionTotal += unreadItems.filter((item) => item.attention).length;
+          } else {
+            // The summary call failed: derive a best-effort count from the page.
+            unreadTotal += rows.filter((item) => !item.read).length;
+            attentionTotal += rows.filter((item) => !item.read && item.attention).length;
+          }
         } catch (error) {
           failed += 1;
           if (!firstError) firstError = error;
@@ -210,17 +233,32 @@ export const notificationsWidget: HomeWidgetDefinition<HomeNotificationItem[]> =
       (item) => item.createdAt,
     ).slice(0, 4);
     const hydrated = await hydrateSourceAvatars(items, ctx);
+    const stats = [
+      {
+        id: 'unread',
+        labelKey: 'home.notifications.unread',
+        value: unreadTotal,
+        tone: 'muted' as const,
+      },
+      {
+        id: 'important',
+        labelKey: 'home.notifications.important',
+        value: attentionTotal,
+        tone: attentionTotal > 0 ? ('warning' as const) : ('muted' as const),
+      },
+    ];
 
     if (!hydrated.length) {
       // All identities denied: let the renderer show the grant rail rather than
       // an empty inbox that looks like "no notifications".
       if (firstError && failed === identities.length) throw firstError;
-      return { status: 'empty', data: [], total: 0, partial: failed > 0 };
+      return { status: 'empty', data: [], total: 0, stats, partial: failed > 0 };
     }
     return {
       status: 'ok',
       data: hydrated,
       total: Math.max(total, hydrated.length),
+      stats,
       partial: failed > 0,
     };
   },
