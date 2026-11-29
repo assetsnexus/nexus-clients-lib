@@ -56,6 +56,31 @@ describe('createCanvasStreamTransport', () => {
     expect(socket.close).toHaveBeenCalled();
   });
 
+  it('mints a folder token for a mini-app canvas', async () => {
+    const c = {
+      send: vi.fn(async () => ({
+        responseCode: 200,
+        responseObject: {
+          endpoints: ['wss://inference.example/anx/stream'],
+          token: 'tok-1',
+          resourceId: 'folder:dir1',
+          purpose: 'canvas',
+        },
+      })),
+    };
+    const socket = fakeSocket();
+    const connect = vi.fn((url: string) => {
+      socket.url = url;
+      return socket;
+    });
+    const transport = createCanvasStreamTransport(c, { fileId: 'f1', folderId: 'dir1', connect });
+    const off = transport({ fileId: 'f1', folderId: 'dir1', onChanged: vi.fn() });
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+    expect(c.send).toHaveBeenCalledWith('anx.storage.file.stream-token', { folderId: 'dir1' });
+    expect(socket.url).toContain('resourceId=folder%3Adir1');
+    off();
+  });
+
   it('reports an error when the token cannot be minted', async () => {
     const c = command(false);
     const onError = vi.fn();

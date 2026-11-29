@@ -85,6 +85,38 @@ describe('createCanvasWatcher', () => {
     watcher.stop();
   });
 
+  it('polls the folder cursor for a mini-app canvas and skips the file watch', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    const revs = [1, 2];
+    let index = 0;
+    const c = {
+      send: vi.fn(async (command: string) => {
+        calls.push(command);
+        if (command === 'anx.storage.folder.revision') {
+          const revision = revs[Math.min(index++, revs.length - 1)];
+          return { responseCode: 200, responseObject: { revision, fileCount: 3 } };
+        }
+        return { responseCode: 200, responseObject: {} };
+      }),
+    };
+    const changed: number[] = [];
+    const watcher = createCanvasWatcher(
+      c,
+      { fileId: 'f1', folderId: 'dir1', intervalMs: 1000, initial: { revisionNo: 1 } },
+      (snapshot) => changed.push(snapshot.revisionNo),
+    );
+    watcher.start();
+    // A folder watch has no registration command.
+    expect(calls).not.toContain('anx.storage.file.watch');
+    await vi.advanceTimersByTimeAsync(1100);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(calls).toContain('anx.storage.folder.revision');
+    expect(changed).toEqual([2]);
+    watcher.stop();
+    expect(calls).not.toContain('anx.storage.file.unwatch');
+  });
+
   it('uses a push transport instead of polling when supplied', () => {
     const c = client([1]);
     const changed: number[] = [];

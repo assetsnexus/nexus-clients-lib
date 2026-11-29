@@ -194,14 +194,22 @@ export function CanvasViewer({
             return { fileId: meta?.fileId, revisionNo: meta?.revisionNo, sha256: meta?.sha256 };
           })();
     if (!target.fileId) return;
+    // A mini-app canvas is a folder: watch the folder so a css/js edit reloads
+    // even when the entry file did not change.
+    const folderId = doc.kind === 'mini-app' ? doc.folderId : undefined;
     const watcher = createCanvasWatcher(
       command,
       {
         fileId: target.fileId,
+        ...(folderId ? { folderId } : {}),
         intervalMs: 3000,
         initial: { revisionNo: target.revisionNo ?? 0, sha256: target.sha256 },
         transport:
-          watchTransport ?? createCanvasStreamTransport(command, { fileId: target.fileId }),
+          watchTransport ??
+          createCanvasStreamTransport(command, {
+            fileId: target.fileId,
+            ...(folderId ? { folderId } : {}),
+          }),
       },
       () => {
         if ((draftRef.current?.dirty.length ?? 0) > 0) setUpstreamChanged(true);

@@ -25,6 +25,8 @@ export type CanvasWatcher = {
  */
 export type CanvasWatchTransport = (input: {
   fileId: string;
+  /** Watch a whole folder (mini-app canvas); the channel is `folder:<folderId>`. */
+  folderId?: string;
   onChanged: (snapshot: CanvasWatchSnapshot) => void;
   onError?: (error: unknown) => void;
 }) => () => void;
@@ -46,6 +48,8 @@ export function createCanvasWatcher(
     initial?: CanvasWatchSnapshot | null;
     /** Prefer a push transport; polling is the fallback when omitted. */
     transport?: CanvasWatchTransport;
+    /** Watch a whole folder (mini-app canvas): polls the folder revision cursor. */
+    folderId?: string;
   },
   onChanged: (snapshot: CanvasWatchSnapshot) => void,
 ): CanvasWatcher {
@@ -60,11 +64,15 @@ export function createCanvasWatcher(
     if (!running || inFlight) return;
     inFlight = true;
     try {
-      const body = unwrap(
-        await command.send('anx.storage.file.read-text', { fileId: input.fileId, maxBytes: 1 }),
-      );
+      // A mini-app canvas is a folder: poll the cheap folder cursor so a css/js
+      // edit is seen even though the entry file did not change.
+      const body = input.folderId
+        ? unwrap(await command.send('anx.storage.folder.revision', { folderId: input.folderId }))
+        : unwrap(
+            await command.send('anx.storage.file.read-text', { fileId: input.fileId, maxBytes: 1 }),
+          );
       if (!body) return;
-      const revisionNo = Number(body.revisionNo);
+      const revisionNo = Number(body.revisionNo ?? body.revision);
       if (!Number.isFinite(revisionNo)) return;
       const sha256 = typeof body.sha256 === 'string' ? body.sha256 : undefined;
       if (last && (last.revisionNo !== revisionNo || (sha256 && last.sha256 && sha256 !== last.sha256))) {
@@ -84,13 +92,17 @@ export function createCanvasWatcher(
     start() {
       if (running) return;
       running = true;
-      void command
-        .send('anx.storage.file.watch', { fileId: input.fileId })
-        .catch(() => undefined);
+      // A folder watch has no registration command; the folder cursor is polled.
+      if (!input.folderId) {
+        void command
+          .send('anx.storage.file.watch', { fileId: input.fileId })
+          .catch(() => undefined);
+      }
       if (input.transport) {
         // Push rail: the host owns the socket; no polling while it is live.
         unsubscribeTransport = input.transport({
           fileId: input.fileId,
+          ...(input.folderId ? { folderId: input.folderId } : {}),
           onChanged: (snapshot) => {
             last = snapshot;
             onChanged(snapshot);
@@ -114,9 +126,11 @@ export function createCanvasWatcher(
       unsubscribeTransport = null;
       if (timer) clearInterval(timer);
       timer = null;
-      void command
-        .send('anx.storage.file.unwatch', { fileId: input.fileId })
-        .catch(() => undefined);
+      if (!input.folderId) {
+        void command
+          .send('anx.storage.file.unwatch', { fileId: input.fileId })
+          .catch(() => undefined);
+      }
     },
     snapshot() {
       return last;

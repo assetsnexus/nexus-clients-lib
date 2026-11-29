@@ -18,6 +18,8 @@ export type CanvasWebSocketLike = {
 
 export type CanvasStreamTransportOptions = {
   fileId: string;
+  /** Watch a whole folder (mini-app canvas); the channel is `folder:<folderId>`. */
+  folderId?: string;
   /** Injectable socket factory (tests / non-browser hosts). */
   connect?: (url: string) => CanvasWebSocketLike;
   reconnectMs?: number;
@@ -41,8 +43,9 @@ export function createCanvasStreamTransport(
   command: CanvasCommandClient,
   options: CanvasStreamTransportOptions,
 ): CanvasWatchTransport {
-  return ({ fileId, onChanged, onError }) => {
+  return ({ fileId, folderId, onChanged, onError }) => {
     const target = fileId || options.fileId;
+    const folder = folderId || options.folderId;
     const connect = options.connect ?? defaultConnect;
     const baseDelay = Math.max(250, Number(options.reconnectMs) || 1000);
     const maxDelay = Math.max(baseDelay, Number(options.maxReconnectMs) || 30_000);
@@ -64,7 +67,11 @@ export function createCanvasStreamTransport(
     const open = async (): Promise<void> => {
       if (stopped) return;
       try {
-        const body = unwrap(await command.send('anx.storage.file.stream-token', { fileId: target }));
+        const body = unwrap(
+          await command.send('anx.storage.file.stream-token', {
+            ...(folder ? { folderId: folder } : { fileId: target }),
+          }),
+        );
         const endpoints = Array.isArray(body?.endpoints)
           ? (body!.endpoints as unknown[]).filter((row): row is string => typeof row === 'string')
           : [];
