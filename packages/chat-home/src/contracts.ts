@@ -170,6 +170,25 @@ export type HomeFileRef = {
   openPath?: string;
 };
 
+/**
+ * A quick-review popup for an applet row (pending approval, contact/DM request).
+ * The renderer shows the details and sends the approve/deny command as the
+ * row's own identity.
+ */
+export type HomeWidgetReview = {
+  title: string;
+  summary?: string;
+  details?: Array<{ label: string; value: string }>;
+  approve?: { command: string; payload?: Record<string, unknown> };
+  deny?: {
+    command: string;
+    payload?: Record<string, unknown>;
+    /** Payload key the denial comment is written to (default `comment`). */
+    commentField?: string;
+  };
+  identityKey?: string;
+};
+
 export type HomeWidgetDefinition<D = unknown> = {
   /** Stable id used in layout config and cache keys. */
   id: string;

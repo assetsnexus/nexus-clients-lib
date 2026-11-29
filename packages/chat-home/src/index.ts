@@ -8,6 +8,7 @@ export * from './identities.js';
 export * from './registry.js';
 
 export * from './widgets/notifications.js';
+export * from './widgets/recent-messages.js';
 export * from './widgets/apps.js';
 export * from './widgets/work.js';
 export * from './widgets/recent-files.js';
@@ -34,6 +35,7 @@ export {
 import type { HomeWidgetDefinition } from './contracts.js';
 import { registerHomeWidgets } from './registry.js';
 import { notificationsWidget } from './widgets/notifications.js';
+import { recentMessagesWidget } from './widgets/recent-messages.js';
 import { appsWidget } from './widgets/apps.js';
 import { workWidget } from './widgets/work.js';
 import { recentFilesWidget } from './widgets/recent-files.js';
@@ -45,6 +47,7 @@ import { actionInboxWidget } from './widgets/action-inbox.js';
  */
 export const NATIVE_HOME_WIDGETS: HomeWidgetDefinition[] = [
   notificationsWidget,
+  recentMessagesWidget,
   appsWidget,
   workWidget,
   recentFilesWidget,

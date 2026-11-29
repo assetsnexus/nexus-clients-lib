@@ -92,6 +92,7 @@ export type ChatHomeProps = Record<string, unknown> & {
   onOpenAgent?: (agentId: string) => void | Promise<void>;
   onOpenUrl?: (url: string) => void;
   onOpenFile?: (file: import('@nexus/chat-home').HomeFileRef) => void;
+  onOpenConversation?: (conversationId: string, agentId?: string) => void;
   onOpenWidget?: (widgetId: string) => void;
   onActionPerformed?: (widgetId: string, actionId: string) => void;
 };

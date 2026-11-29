@@ -34,6 +34,8 @@ describe('home applet stylesheet', () => {
       '.nexus-chat-home__showall',
       '.nexus-chat-home__switch',
       '.nexus-chat-applet-error',
+      '.nexus-chat-review',
+      '.nexus-chat-review__actions',
     ]) {
       expect(css, `missing ${selector}`).toContain(selector);
     }

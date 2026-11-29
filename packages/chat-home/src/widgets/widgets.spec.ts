@@ -3,6 +3,7 @@ import { runHomeWidget } from '../cache.js';
 import { HomeCommandError } from '../command.js';
 import type { HomeCache, HomeIdentity, HomeIdentityRef, HomeWidgetContext } from '../contracts.js';
 import { notificationsWidget } from './notifications.js';
+import { recentMessagesWidget } from './recent-messages.js';
 import { appsWidget } from './apps.js';
 import { workWidget } from './work.js';
 import { recentFilesWidget } from './recent-files.js';
@@ -136,6 +137,90 @@ describe('multi-identity applets', () => {
     const out = await runHomeWidget(recentFilesWidget, context);
     expect(out.status).toBe('ok');
     expect(out.data).toHaveLength(3);
+  });
+});
+
+describe('recent messages applet', () => {
+  const routes: Routes = {
+    'anx.communicate.conversations.list': () =>
+      ok({
+        conversations: [
+          {
+            conversationId: 'c1',
+            agentName: 'Selene',
+            unreadCount: 2,
+            lastMessagePreview: 'Hi there',
+            lastMessageAt: '2026-01-02T00:00:00.000Z',
+            conversationRole: 'primary',
+            agentId: 'emp1',
+          },
+        ],
+      }),
+    'anx.communicate.contacts.requests.list': () =>
+      ok({
+        incoming: [
+          {
+            requestId: 'r1',
+            message: 'Let us connect',
+            createdAt: '2026-01-03T00:00:00.000Z',
+            peer: { displayName: 'Alice' },
+          },
+        ],
+        outgoing: [],
+      }),
+    'anx.ai-agents.approvals.list': () => [
+      {
+        approvalId: 'a1',
+        gateKind: 'first_contact',
+        virtualEmployeeId: 'emp1',
+        preview: 'Message to Acme about a demo',
+        channel: 'nexus_chat',
+        createdAt: '2026-01-04T00:00:00.000Z',
+      },
+    ],
+    'anx.ai-agents.virtual-employees.list': () => [
+      { employeeId: 'emp1', name: 'Rune' },
+    ],
+    'anx.ai-agents.virtual-employees.list-public': () => [],
+  };
+
+  it('lists unread conversations and incoming requests, with counts', async () => {
+    const out = await runHomeWidget(recentMessagesWidget, ctx(routes), { variant: 'unread' });
+    expect(out.status).toBe('ok');
+    expect(out.data?.map((item) => item.kind)).toEqual(['contact_request', 'conversation']);
+    expect(out.data?.[1]).toMatchObject({
+      conversationId: 'c1',
+      unreadCount: 2,
+      title: 'Selene',
+    });
+    expect(out.stats).toEqual([
+      { id: 'unread', labelKey: 'home.recentMessages.unreadCount', value: 2, tone: 'warning' },
+      { id: 'requests', labelKey: 'home.recentMessages.requestCount', value: 1, tone: 'warning' },
+    ]);
+    expect(out.data?.[0].review?.approve).toEqual({
+      command: 'anx.communicate.contacts.request.accept',
+      payload: { requestId: 'r1' },
+    });
+  });
+
+  it('lists pending approvals with the agent name and a review payload', async () => {
+    const out = await runHomeWidget(recentMessagesWidget, ctx(routes), { variant: 'pending' });
+    expect(out.status).toBe('ok');
+    expect(out.data?.[0]).toMatchObject({ kind: 'approval', outreach: true });
+    expect(out.data?.[0].title).toContain('First contact');
+    expect(out.data?.[0].title).toContain('Rune');
+    expect(out.data?.[0].review).toMatchObject({
+      approve: { command: 'anx.ai-agents.approvals.approve', payload: { approvalId: 'a1' } },
+      deny: {
+        command: 'anx.ai-agents.approvals.reject',
+        payload: { approvalId: 'a1' },
+        commentField: 'comment',
+      },
+    });
+    expect(out.stats).toEqual([
+      { id: 'pending', labelKey: 'home.recentMessages.pendingCount', value: 1, tone: 'warning' },
+      { id: 'outreach', labelKey: 'home.recentMessages.outreachCount', value: 1, tone: 'warning' },
+    ]);
   });
 });
 

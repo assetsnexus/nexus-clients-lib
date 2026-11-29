@@ -18,7 +18,9 @@ import {
   type HomeWidgetDefinition,
   type HomeWidgetItemAction,
   type HomeWidgetResult,
+  type HomeWidgetReview,
   type HomeWidgetVariant,
+  sendAsIdentityKey,
 } from '@nexus/chat-home';
 import { openContactThread } from '../utils/openContactFlow.js';
 import { AppletErrorBoundary } from './AppletErrorBoundary.js';
@@ -39,6 +41,19 @@ const DEFAULT_LABELS: Record<string, string> = {
   'home.notifications.on': 'On',
   'home.notifications.off': 'Off',
   'home.notifications.configure': 'Notification settings',
+  'home.recentMessages.title': 'Recent messages',
+  'home.recentMessages.unread': 'Unread',
+  'home.recentMessages.pending': 'Needs review',
+  'home.recentMessages.unreadCount': 'unread',
+  'home.recentMessages.requestCount': 'requests',
+  'home.recentMessages.pendingCount': 'pending',
+  'home.recentMessages.outreachCount': 'outreach',
+  'home.review.open': 'Review',
+  'home.review.approve': 'Approve',
+  'home.review.deny': 'Deny',
+  'home.review.cancel': 'Cancel',
+  'home.review.comment': 'Comment for the agent (optional)',
+  'home.review.failed': 'The decision could not be saved.',
   'home.apps.title': 'Apps',
   'home.apps.chat': 'Chat',
   'home.apps.open': 'Open',
@@ -90,6 +105,8 @@ export type ChatHomeProps = {
   onOpenUrl?: (url: string) => void;
   /** Open a recent file in the host's file viewer. */
   onOpenFile?: (file: HomeFileRef) => void;
+  /** Open an unread conversation from the Recent messages applet. */
+  onOpenConversation?: (conversationId: string, agentId?: string) => void;
   /** "Show all" for a widget (e.g. open the shell's Notifications view). */
   onOpenWidget?: (widgetId: string) => void;
   /** Called after a per-item action succeeds (e.g. mark-read → refresh a badge). */
@@ -184,6 +201,7 @@ export function ChatHome({
   onOpenAgent,
   onOpenUrl,
   onOpenFile,
+  onOpenConversation,
   onOpenWidget,
   onActionPerformed,
   notificationsEnabled,
@@ -366,6 +384,39 @@ export function ChatHome({
     [ctx, loadOne],
   );
 
+  const [review, setReview] = useState<HomeWidgetReview | null>(null);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+
+  const submitReview = useCallback(
+    async (decision: 'approve' | 'deny') => {
+      if (!review) return;
+      const spec = decision === 'approve' ? review.approve : review.deny;
+      if (!spec) return;
+      setReviewBusy(true);
+      setReviewError(null);
+      try {
+        const payload: Record<string, unknown> = { ...(spec.payload ?? {}) };
+        if (decision === 'deny') {
+          const field = review.deny?.commentField ?? 'comment';
+          const comment = reviewComment.trim();
+          if (comment) payload[field] = comment;
+        }
+        await sendAsIdentityKey(ctx, review.identityKey, spec.command, payload);
+        setReview(null);
+        setReviewComment('');
+        onActionPerformedRef.current?.('recent-messages', decision);
+        loadAll();
+      } catch (error) {
+        setReviewError(error instanceof Error ? error.message : label('home.review.failed'));
+      } finally {
+        setReviewBusy(false);
+      }
+    },
+    [review, reviewComment, ctx, label, loadAll],
+  );
+
   if (!defs.length) return null;
 
   return (
@@ -447,6 +498,15 @@ export function ChatHome({
                 locale={locale}
                 openAgent={openAgent}
                 openFile={openFile}
+                onOpenConversation={(conversationId, agentId) => {
+                  if (onOpenConversation) onOpenConversation(conversationId, agentId);
+                  else if (agentId) openAgent(agentId);
+                }}
+                onReview={(next) => {
+                  setReviewError(null);
+                  setReviewComment('');
+                  setReview(next);
+                }}
                 onOpenUrl={onOpenUrl}
                 onInstallApp={onInstallApp}
                 onGrant={onGrant}
@@ -459,6 +519,59 @@ export function ChatHome({
           );
         })}
       </div>
+      {review ? (
+        <div className="nexus-chat-review-overlay" role="dialog" aria-modal="true" aria-label={review.title}>
+          <div className="nexus-chat-review">
+            <h3>{review.title}</h3>
+            {review.summary ? <p className="nexus-chat-review__summary">{review.summary}</p> : null}
+            {review.details?.length ? (
+              <dl className="nexus-chat-review__details">
+                {review.details.map((row) => (
+                  <div key={`${row.label}:${row.value}`}>
+                    <dt>{row.label}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+            {reviewError ? (
+              <p className="nexus-chat-review__error" role="alert">
+                {reviewError}
+              </p>
+            ) : null}
+            {review.deny ? (
+              <label className="nexus-chat-review__comment">
+                <span>{label('home.review.comment')}</span>
+                <textarea
+                  value={reviewComment}
+                  onChange={(event) => setReviewComment(event.target.value)}
+                  rows={3}
+                />
+              </label>
+            ) : null}
+            <div className="nexus-chat-review__actions">
+              <button type="button" onClick={() => setReview(null)} disabled={reviewBusy}>
+                {label('home.review.cancel')}
+              </button>
+              {review.deny ? (
+                <button type="button" onClick={() => void submitReview('deny')} disabled={reviewBusy}>
+                  {label('home.review.deny')}
+                </button>
+              ) : null}
+              {review.approve ? (
+                <button
+                  type="button"
+                  className="is-primary"
+                  onClick={() => void submitReview('approve')}
+                  disabled={reviewBusy}
+                >
+                  {label('home.review.approve')}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -470,6 +583,8 @@ function HomeCardBody({
   locale,
   openAgent,
   openFile,
+  onOpenConversation,
+  onReview,
   onOpenUrl,
   onInstallApp,
   onGrant,
@@ -483,6 +598,8 @@ function HomeCardBody({
   locale?: string;
   openAgent: (agentId: string) => void;
   openFile: (file: HomeFileRef) => void;
+  onOpenConversation: (conversationId: string, agentId?: string) => void;
+  onReview: (review: HomeWidgetReview) => void;
   onOpenUrl?: (url: string) => void;
   onInstallApp?: (clientId: string) => void;
   onGrant?: (gap: HomePermissionGap) => void;
@@ -570,6 +687,70 @@ function HomeCardBody({
     return (
       <>
         <p className="nexus-chat-home__muted">{label('home.empty')}</p>
+        {footer}
+      </>
+    );
+  }
+
+  if (def.id === 'recent-messages') {
+    return (
+      <>
+        <ul className="nexus-chat-home__list">
+          {items.map((item, index) => {
+            const id = text(item.id) || String(index);
+            const reviewData = item.review as HomeWidgetReview | undefined;
+            const conversationId = text(item.conversationId);
+            const agentId = text(item.agentId);
+            const unread = typeof item.unreadCount === 'number' ? item.unreadCount : undefined;
+            const when = relativeTime(text(item.updatedAt), locale);
+            const onActivate = () => {
+              if (reviewData) onReview(reviewData);
+              else if (conversationId) onOpenConversation(conversationId, agentId);
+            };
+            return (
+              <li key={id} className="nexus-chat-home__row nexus-chat-home__recent">
+                {text(item.avatarUrl) ? (
+                  <img
+                    className="nexus-chat-home__avatar"
+                    src={String(item.avatarUrl)}
+                    alt=""
+                  />
+                ) : (
+                  <span className="nexus-chat-home__avatar nexus-chat-home__avatar--fallback">
+                    {initials(text(item.title))}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="nexus-chat-home__row-main"
+                  onClick={onActivate}
+                  disabled={!reviewData && !conversationId}
+                >
+                  <strong>{text(item.title)}</strong>
+                  {text(item.subtitle) ? (
+                    <span className="nexus-chat-home__muted">{String(item.subtitle)}</span>
+                  ) : null}
+                </button>
+                <div className="nexus-chat-home__row-meta">
+                  {text(item.identityLabel) ? (
+                    <span className="nexus-chat-home__identity">{String(item.identityLabel)}</span>
+                  ) : null}
+                  {unread ? <span className="nexus-chat-home__count">{unread}</span> : null}
+                  {when ? <span>{when}</span> : null}
+                  {reviewData ? (
+                    <button
+                      type="button"
+                      className="nexus-chat-home__linkbtn"
+                      onClick={() => onReview(reviewData)}
+                    >
+                      {label('home.review.open')}
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
         {footer}
       </>
     );

@@ -4634,3 +4634,118 @@
   font-size: 11px;
   cursor: pointer;
 }
+
+/* Recent messages applet + quick-review popup */
+.nexus-chat-home__count {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--nx-chat-accent, #5b8def);
+  color: var(--nx-on-accent, #fff);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.nexus-chat-review-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.45);
+}
+.nexus-chat-review {
+  width: min(520px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: var(--nx-chat-radius, 10px);
+  border: 1px solid var(--nx-chat-border, #2a2f3d);
+  background: var(--nx-chat-surface, #1a1d27);
+  color: var(--nx-chat-text, #e8eaef);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+}
+.nexus-chat-review h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.nexus-chat-review__summary {
+  margin: 0;
+  font-size: 13px;
+  color: var(--nx-chat-muted, #8b919e);
+  white-space: pre-wrap;
+}
+.nexus-chat-review__details {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+}
+.nexus-chat-review__details > div {
+  display: flex;
+  gap: 10px;
+}
+.nexus-chat-review__details dt {
+  min-width: 84px;
+  color: var(--nx-chat-muted, #8b919e);
+}
+.nexus-chat-review__details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nexus-chat-review__comment {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--nx-chat-muted, #8b919e);
+}
+.nexus-chat-review__comment textarea {
+  width: 100%;
+  resize: vertical;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--nx-chat-border, #2a2f3d);
+  background: var(--nx-chat-bg, #0f1117);
+  color: var(--nx-chat-text, #e8eaef);
+  font: inherit;
+}
+.nexus-chat-review__error {
+  margin: 0;
+  color: var(--nx-error, #b91c1c);
+  font-size: 12px;
+}
+.nexus-chat-review__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.nexus-chat-review__actions button {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--nx-chat-border, #2a2f3d);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+}
+.nexus-chat-review__actions button.is-primary {
+  border-color: var(--nx-chat-accent, #5b8def);
+  background: var(--nx-chat-accent, #5b8def);
+  color: var(--nx-on-accent, #fff);
+  font-weight: 600;
+}
+.nexus-chat-review__actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

@@ -1546,6 +1546,26 @@ export function NexusChatApp({
     [chat, chrome.showConversationDrawer, client, identities, lockedAgent, catalog],
   );
 
+  /** Open an unread conversation from the home applet (row if cached, else load). */
+  const openHomeConversation = useCallback(
+    async (conversationId: string, agentId?: string) => {
+      const row = visibleInbox.find((item) => item.conversationId === conversationId);
+      if (row) {
+        await openInboxRow(row);
+        return;
+      }
+      setHomeView(false);
+      try {
+        await chat.loadThreadHistory(conversationId, { limit: 50 });
+        await chat.streamInit({ conversationId, contactId: agentId });
+        chat.observeSubAgents({ conversationId });
+      } catch (error) {
+        setListError(error instanceof Error ? error.message : 'Could not open conversation');
+      }
+    },
+    [visibleInbox, openInboxRow, chat],
+  );
+
   /**
    * Archive the open thread for a contact and start a fresh one. Extracted so
    * both the Config sheet and a session-list "Reset conversation" action share
@@ -2579,6 +2599,7 @@ export function NexusChatApp({
                 locale={locale}
                 onOpenUrl={onHomeOpenUrl}
                 onOpenFile={openFile}
+                onOpenConversation={openHomeConversation}
                 onOpenWidget={onHomeOpenWidget}
                 onActionPerformed={onHomeActionPerformed}
                 onInstallApp={onHomeInstallApp}
