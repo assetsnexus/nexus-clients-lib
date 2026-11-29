@@ -1,4 +1,4 @@
-import { useCallback, useState, type CSSProperties } from 'react';
+import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 import { forwardChatPrompt } from '@nexus/chat-core';
 import {
   LATEST_TARGET,
@@ -73,6 +73,21 @@ export function PromptForwardButton({
     forward(LATEST_TARGET);
   }, [preferredAgentId, preferredAgentLabel, forward]);
 
+  // The gear picker always offers the client-side preferred agent when set, so
+  // a Nexus app with its own app agent gives users "latest vs own agent" even
+  // when the host supplies no recent-conversation targets.
+  const pickerTargets = useMemo(() => {
+    const rows = [...targets];
+    if (preferredAgentId && !rows.some((row) => row.id === preferredAgentId)) {
+      rows.unshift({
+        kind: 'agent',
+        id: preferredAgentId,
+        label: preferredAgentLabel ?? 'App agent',
+      });
+    }
+    return rows;
+  }, [targets, preferredAgentId, preferredAgentLabel]);
+
   const bg = 'var(--nx-surface-alt, #1a232c)';
   const border = 'var(--nx-border-soft, #2a3642)';
   const text = 'var(--nx-text, #e8eef6)';
@@ -118,7 +133,7 @@ export function PromptForwardButton({
       {pickerOpen ? (
         <PromptForwardDialog
           prompt={prompt}
-          targets={targets}
+          targets={pickerTargets}
           onClose={() => setPickerOpen(false)}
           onSelect={(target) => {
             setPickerOpen(false);
