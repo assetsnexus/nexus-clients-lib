@@ -1,0 +1,144 @@
+/**
+ * Framework-free contracts for the Nexus chat home dashboard.
+ *
+ * A widget is a pure async loader over an injected command client + cache. The
+ * React / Vue / React Native renderers only translate `HomeWidgetResult` into
+ * markup, so the business logic (payloads, parsing, permission gaps, caching)
+ * lives in one place and cannot drift between clients.
+ */
+
+/** Minimal command surface a host must provide (chat-core's `CommandClient`). */
+export type HomeCommandClient = {
+  send(
+    command: string,
+    payload?: Record<string, unknown>,
+    opts?: { requestId?: string },
+  ): Promise<unknown>;
+};
+
+/** Subset of `ChatCacheStore` the dashboard uses. */
+export type HomeCache = {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, ttlMs?: number): Promise<void>;
+};
+
+export type HomeIdentity = {
+  /**
+   * Opaque, stable cache key for the active identity (user + org/membership).
+   * Widgets never inspect it; it only partitions cached payloads.
+   */
+  key: string;
+  userId?: string;
+  orgId?: string;
+  membershipId?: string;
+  locale?: string;
+};
+
+export type HomeWidgetContext = {
+  command: HomeCommandClient;
+  cache: HomeCache;
+  identity: HomeIdentity;
+  /** Chat/shell translator. Widgets pass stable keys (see `HOME_I18N`). */
+  t?: (key: string, vars?: Record<string, unknown>) => string;
+  /** Resume or start a conversation with an agent (used by the Apps widget). */
+  openConversation?: (agentId: string) => void | Promise<void>;
+  /** Open an external URL or deep link. */
+  openUrl?: (url: string) => void;
+  now?: () => number;
+  /** Cooperative cancellation, checked between async steps. */
+  signal?: { aborted?: boolean };
+};
+
+/**
+ * Why a block cannot show data. Renderers turn `install_app` into a market
+ * install CTA and `grant` into the existing elevation/grant prompt — no new
+ * permission rail is introduced by the dashboard.
+ */
+export type HomePermissionGap =
+  | {
+      kind: 'install_app';
+      clientId: string;
+      appName?: string;
+      message: string;
+    }
+  | {
+      kind: 'grant';
+      message: string;
+      command?: string;
+      /** Raw `permissionElevation` payload from chat-core's `SendResult`. */
+      elevation?: unknown;
+    }
+  | {
+      kind: 'org_access';
+      message: string;
+      orgId?: string;
+    }
+  | {
+      kind: 'other';
+      message: string;
+      details?: unknown;
+    };
+
+export type HomeWidgetStatus = 'ok' | 'empty' | 'permission' | 'error';
+
+export type HomeWidgetResult<D = unknown> = {
+  status: HomeWidgetStatus;
+  data?: D;
+  gap?: HomePermissionGap;
+  error?: { code?: string; message: string };
+  /**
+   * `true` when at least one source answered while another was unavailable
+   * (aggregated object widgets). Renderers show a "some sources unavailable"
+   * hint instead of pretending the list is complete.
+   */
+  partial?: boolean;
+  /** Per-provider gaps for aggregated widgets. */
+  providerGaps?: Array<{ provider: string; gap: HomePermissionGap }>;
+  /** Epoch ms when the loader produced this result. */
+  fetchedAt: number;
+};
+
+/** What a loader returns; `runHomeWidget` stamps `fetchedAt`. */
+export type HomeWidgetLoadResult<D = unknown> = Omit<HomeWidgetResult<D>, 'fetchedAt'>;
+
+export type HomeWidgetVariant = {
+  id: string;
+  titleKey: string;
+};
+
+export type HomeWidgetDefinition<D = unknown> = {
+  /** Stable id used in layout config and cache keys. */
+  id: string;
+  /** i18n key for the block title. */
+  titleKey: string;
+  /** Default position; lower first. */
+  order?: number;
+  /** Hide unless explicitly enabled by the host. Defaults to `true`. */
+  defaultVisible?: boolean;
+  /** Optional tabs within one block (e.g. tasks | notes | crm). */
+  variants?: HomeWidgetVariant[];
+  /** Default variant id when `variants` is set. */
+  defaultVariant?: string;
+  /** Push/event names that should invalidate the cached payload. */
+  refreshOn?: string[];
+  load(
+    ctx: HomeWidgetContext,
+    opts?: { variant?: string },
+  ): Promise<HomeWidgetLoadResult<D>>;
+};
+
+export type HomeLayoutConfig = {
+  /** Explicit ordered widget ids (usually the user's saved order). */
+  widgets?: string[];
+  /** Widget ids the user turned off. */
+  hidden?: string[];
+  /** Per-widget order override; lower first. */
+  order?: Record<string, number>;
+};
+
+/** Snapshot returned to a renderer: paint `cached` first, then swap in `fresh`. */
+export type HomeWidgetSnapshot<D = unknown> = {
+  cached: HomeWidgetResult<D> | null;
+  fresh: HomeWidgetResult<D>;
+  cacheKey: string;
+};
