@@ -62,6 +62,11 @@ const DEFAULT_LABELS: Record<string, string> = {
   'home.work.tasks': 'Tasks',
   'home.work.notes': 'Notes',
   'home.work.crm': 'CRM activity',
+  'home.workspaces.title': 'Workspaces',
+  'home.workspaces.workspaces': 'Workspaces',
+  'home.workspaces.canvases': 'Canvases',
+  'home.workspaces.count': 'workspaces',
+  'home.workspaces.canvasCount': 'canvases',
   'home.recentFiles.title': 'Recent files',
   'home.recentFiles.storage': 'Storage',
   'home.recentFiles.workspace': 'Workspace',
@@ -108,6 +113,8 @@ export type ChatHomeProps = {
   onOpenFile?: (file: HomeFileRef) => void;
   /** Open an unread conversation from the Recent messages applet. */
   onOpenConversation?: (conversationId: string, agentId?: string) => void;
+  /** Open a workspace row from the Workspaces applet. */
+  onOpenWorkspace?: (workspaceId: string, name?: string) => void;
   /** Open the portal app browser ("Install more" in the Apps applet). */
   onOpenApps?: () => void;
   /** "Show all" for a widget (e.g. open the shell's Notifications view). */
@@ -210,6 +217,7 @@ export function ChatHome({
   onOpenUrl,
   onOpenFile,
   onOpenConversation,
+  onOpenWorkspace,
   onOpenApps,
   onOpenWidget,
   onActionPerformed,
@@ -511,6 +519,7 @@ export function ChatHome({
                   if (onOpenConversation) onOpenConversation(conversationId, agentId);
                   else if (agentId) openAgent(agentId);
                 }}
+                onOpenWorkspace={onOpenWorkspace}
                 onOpenApps={onOpenApps}
                 onReview={(next) => {
                   setReviewError(null);
@@ -595,6 +604,7 @@ function HomeCardBody({
   openFile,
   onOpenConversation,
   onReview,
+  onOpenWorkspace,
   onOpenApps,
   onOpenUrl,
   onInstallApp,
@@ -611,6 +621,7 @@ function HomeCardBody({
   openFile: (file: HomeFileRef) => void;
   onOpenConversation: (conversationId: string, agentId?: string) => void;
   onReview: (review: HomeWidgetReview) => void;
+  onOpenWorkspace?: (workspaceId: string, name?: string) => void;
   onOpenApps?: () => void;
   onOpenUrl?: (url: string) => void;
   onInstallApp?: (clientId: string) => void;
@@ -711,6 +722,61 @@ function HomeCardBody({
             </button>
           </div>
         ) : null}
+      </>
+    );
+  }
+
+  if (def.id === 'workspaces') {
+    return (
+      <>
+        <ul className="nexus-chat-home__list">
+          {items.map((item, index) => {
+            const id = text(item.id) || String(index);
+            const kind = text(item.kind);
+            const workspaceId = text(item.workspaceId);
+            const fileId = text(item.fileId);
+            const fileName = text(item.fileName) || text(item.title) || 'canvas.md';
+            const plan = item.plan === true;
+            const when = relativeTime(text(item.updatedAt), locale);
+            const onActivate = () => {
+              if (kind === 'canvas' && fileId) {
+                openFile({
+                  id: fileId,
+                  name: fileName,
+                  mimeType: text(item.mimeType) || 'text/markdown',
+                });
+                return;
+              }
+              if (workspaceId) onOpenWorkspace?.(workspaceId, text(item.title));
+            };
+            return (
+              <li key={id} className="nexus-chat-home__row">
+                <span className="nexus-chat-home__avatar nexus-chat-home__avatar--fallback">
+                  {initials(text(item.title))}
+                </span>
+                <button
+                  type="button"
+                  className="nexus-chat-home__row-main"
+                  onClick={onActivate}
+                  disabled={!workspaceId && !fileId}
+                >
+                  <strong>{text(item.title)}</strong>
+                  {text(item.subtitle) ? (
+                    <span className="nexus-chat-home__muted">{String(item.subtitle)}</span>
+                  ) : null}
+                </button>
+                <div className="nexus-chat-home__row-meta">
+                  {plan ? <span className="nexus-chat-home__badge">plan</span> : null}
+                  {text(item.identityLabel) ? (
+                    <span className="nexus-chat-home__identity">{String(item.identityLabel)}</span>
+                  ) : null}
+                  {when ? <span>{when}</span> : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {footer}
       </>
     );
   }

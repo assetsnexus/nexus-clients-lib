@@ -4755,3 +4755,14 @@
   opacity: 0.6;
   cursor: default;
 }
+
+.nexus-chat-home__badge {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--nx-chat-accent, #5b8def) 40%, transparent);
+  background: color-mix(in srgb, var(--nx-chat-accent, #5b8def) 12%, transparent);
+  color: color-mix(in srgb, var(--nx-chat-accent, #5b8def) 55%, var(--nx-chat-text, #e8eaef));
+}

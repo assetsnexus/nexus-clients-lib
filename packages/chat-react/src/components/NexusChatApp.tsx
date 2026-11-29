@@ -1951,6 +1951,47 @@ export function NexusChatApp({
     void loadWorkspace();
   }, [loadWorkspace]);
 
+  /** Open a workspace chosen in the home applet (any conversation). */
+  const openHomeWorkspace = useCallback(
+    async (workspaceId: string, name?: string) => {
+      if (!client?.send) return;
+      setWorkspaceLoading(true);
+      setWorkspaceError(null);
+      try {
+        const result = (await client.send('anx.workspace.get', { workspaceId })) as {
+          ok?: boolean;
+          message?: string;
+          data?: { workspace?: WorkspaceRow };
+          responseObject?: { workspace?: WorkspaceRow };
+        };
+        if (result?.ok === false) {
+          setWorkspaceError(result.message || 'Workspace not found');
+          return;
+        }
+        const row =
+          result?.data?.workspace ??
+          result?.responseObject?.workspace ??
+          (result?.data as unknown as WorkspaceRow) ??
+          (result?.responseObject as unknown as WorkspaceRow);
+        if (!row?.id) {
+          setWorkspaceError('Workspace not found');
+          return;
+        }
+        setWorkspace({
+          id: String(row.id),
+          name: row.name ?? name ?? null,
+          items: Array.isArray(row.items) ? row.items : [],
+        });
+        setWorkspacePopupOpen(true);
+      } catch (error) {
+        setWorkspaceError(error instanceof Error ? error.message : String(error));
+      } finally {
+        setWorkspaceLoading(false);
+      }
+    },
+    [client],
+  );
+
   useEffect(() => {
     if (!onPostToHost) return;
     const unread = state.contacts.reduce((n, c) => n + (c.unreadCount || 0), 0);
@@ -2604,6 +2645,7 @@ export function NexusChatApp({
                 onOpenUrl={onHomeOpenUrl}
                 onOpenFile={openFile}
                 onOpenConversation={openHomeConversation}
+                onOpenWorkspace={openHomeWorkspace}
                 onOpenApps={onHomeOpenApps}
                 onOpenWidget={onHomeOpenWidget}
                 onActionPerformed={onHomeActionPerformed}

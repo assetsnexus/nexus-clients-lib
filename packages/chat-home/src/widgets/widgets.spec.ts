@@ -6,6 +6,7 @@ import { notificationsWidget } from './notifications.js';
 import { recentMessagesWidget } from './recent-messages.js';
 import { appsWidget } from './apps.js';
 import { workWidget } from './work.js';
+import { workspacesWidget } from './workspaces.js';
 import { recentFilesWidget } from './recent-files.js';
 import { actionInboxWidget } from './action-inbox.js';
 
@@ -137,6 +138,50 @@ describe('multi-identity applets', () => {
     const out = await runHomeWidget(recentFilesWidget, context);
     expect(out.status).toBe('ok');
     expect(out.data).toHaveLength(3);
+  });
+});
+
+describe('workspaces applet', () => {
+  const routes: Routes = {
+    'anx.workspace.list.all': () =>
+      ok({
+        workspaces: [
+          {
+            id: 'w1',
+            name: 'Engineering',
+            updatedAt: '2026-01-05T00:00:00.000Z',
+            accessMode: 'owner',
+            items: [
+              { id: 'i1', fileId: 'f-plan', label: 'release.plan.md', mimeType: 'text/markdown' },
+              { id: 'i2', fileId: 'f-notes', label: 'notes.md', mimeType: 'text/markdown' },
+              { id: 'i3', fileId: 'f-pdf', label: 'deck.pdf', mimeType: 'application/pdf' },
+            ],
+          },
+        ],
+        total: 1,
+      }),
+  };
+
+  it('lists own/shared workspaces with item counts', async () => {
+    const out = await runHomeWidget(workspacesWidget, ctx(routes), { variant: 'workspaces' });
+    expect(out.status).toBe('ok');
+    expect(out.data?.[0]).toMatchObject({
+      kind: 'workspace',
+      title: 'Engineering',
+      workspaceId: 'w1',
+      itemCount: 3,
+    });
+    expect(out.data?.[0].subtitle).toContain('3 items');
+    expect(out.stats?.[0].value).toBe(1);
+  });
+
+  it('shows only markdown/plan files in the Canvases tab, plans first', async () => {
+    const out = await runHomeWidget(workspacesWidget, ctx(routes), { variant: 'canvases' });
+    expect(out.status).toBe('ok');
+    expect(out.data).toHaveLength(2);
+    expect(out.data?.[0]).toMatchObject({ kind: 'canvas', plan: true, fileId: 'f-plan' });
+    expect(out.data?.[1]).toMatchObject({ kind: 'canvas', plan: false, fileId: 'f-notes' });
+    expect(out.stats?.[0].value).toBe(2);
   });
 });
 
