@@ -157,6 +157,8 @@ export type NexusChatAppProps = {
   createOptions?: CreateNexusChatOptions;
   client?: CommandClient;
   theme?: NexusChatTheme;
+  /** Active theme mode for the 3D stage (dark/light). */
+  themeMode?: 'dark' | 'light';
   slots?: ChatSlots;
   /**
    * Native home dashboard layout (widget order / hidden ids). Shown when no
@@ -411,6 +413,7 @@ export function NexusChatApp({
   createOptions,
   client: clientProp,
   theme,
+  themeMode,
   slots,
   homeLayout,
   homeApplets,
@@ -2646,6 +2649,7 @@ export function NexusChatApp({
                   client={client}
                   contact={contact}
                   conversationId={conversationId}
+                  theme={themeMode}
                   turns={panel?.turns || []}
                   streaming={panel?.streaming || state.streaming}
                   collapsed={voiceCollapsed}

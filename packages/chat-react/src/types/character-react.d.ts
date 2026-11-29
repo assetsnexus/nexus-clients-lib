@@ -7,6 +7,8 @@ declare module '@nexus/character-react' {
     mood?: string;
     clothes?: unknown;
     lipSyncEnabled?: boolean;
+    /** 3D stage theme (dark/light). */
+    theme?: 'dark' | 'light';
     className?: string;
     style?: CSSProperties;
     onHostReady?: (host: {

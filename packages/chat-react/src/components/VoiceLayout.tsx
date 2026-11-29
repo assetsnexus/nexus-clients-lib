@@ -138,6 +138,8 @@ export type VoiceLayoutProps = {
    * visibly meaningful. Desktop-only opt-in (Settings → Companion debug).
    */
   sceneMode?: boolean;
+  /** 3D stage theme (dark/light); follows the host palette. */
+  theme?: 'dark' | 'light';
   /**
    * Fired whenever the mounted 3D avatar host changes (mount, host-ready, swap,
    * unmount). The desktop binds the character tool pack + debug panels to it.
@@ -199,6 +201,7 @@ export function VoiceLayout({
   conversationId,
   autoStart,
   sceneMode = false,
+  theme,
   onAvatarHost,
   splitAxis = 'vertical',
   initialLayout = 'split',
@@ -819,6 +822,7 @@ export function VoiceLayout({
             playbackStream={playbackStream}
             audioContext={audioContext}
             sceneMode={sceneMode}
+            theme={theme}
             onHostReady={handleVoiceHostReady}
           />
         ) : contact?.avatarUrl ? (

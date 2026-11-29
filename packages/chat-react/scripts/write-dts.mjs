@@ -31,6 +31,8 @@ export declare function findChatContact(...args: unknown[]): import('@nexus/chat
 
 export declare const NexusChatApp: ComponentType<NexusChatAppProps>;
 export type NexusChatAppProps = Record<string, unknown> & {
+  /** Active theme mode for the 3D stage (dark/light). */
+  themeMode?: 'dark' | 'light';
   /** Standing client tools, registered on the internal controller. */
   tools?: Array<{
     descriptor: { name: string; description?: string; parameters?: Record<string, unknown> };

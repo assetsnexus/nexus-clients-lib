@@ -75,6 +75,7 @@ type CharacterReactModule = {
     embodimentFace?: 'public' | 'owner';
     className?: string;
     style?: React.CSSProperties;
+    theme?: 'dark' | 'light';
     onHostReady?: (host: CompanionHostLike | null) => void;
     /** Catalog gate for `vrmUrl` — required for a non-platform VRM to be fetched. */
     validationStatus?: string | null;
@@ -84,6 +85,7 @@ type CharacterReactModule = {
     presence?: ParticipantPresenceV1 | null;
     className?: string;
     style?: React.CSSProperties;
+    theme?: 'dark' | 'light';
     onHostReady?: (host: CompanionHostLike | null) => void;
   }>;
   presenceToCompanionProps?: (p: ParticipantPresenceV1) => {
@@ -163,6 +165,8 @@ export type VoiceAvatarCanvasProps = {
   style?: React.CSSProperties;
   /** Render the walkable SceneRoom stage instead of the flat companion canvas. */
   sceneMode?: boolean;
+  /** 3D stage theme (dark/light); follows the host palette. */
+  theme?: 'dark' | 'light';
   onHostReady?: (host: CompanionHostLike | null) => void;
 };
 
@@ -177,6 +181,7 @@ export function VoiceAvatarCanvas({
   className,
   style,
   sceneMode = false,
+  theme,
   onHostReady,
 }: VoiceAvatarCanvasProps) {
   const [mod, setMod] = useState<CharacterReactModule | null>(null);
@@ -271,6 +276,7 @@ export function VoiceAvatarCanvas({
         presence={presence}
         className={className}
         style={paneStyle}
+        theme={theme}
         onHostReady={handleHostReady}
       />
     );
@@ -290,6 +296,7 @@ export function VoiceAvatarCanvas({
       validationStatus={mapped?.validationStatus ?? null}
       className={className}
       style={paneStyle}
+      theme={theme}
       onHostReady={handleHostReady}
     />
   );
