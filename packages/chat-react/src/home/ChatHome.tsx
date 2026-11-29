@@ -57,6 +57,7 @@ const DEFAULT_LABELS: Record<string, string> = {
   'home.apps.title': 'Apps',
   'home.apps.chat': 'Chat',
   'home.apps.open': 'Open',
+  'home.apps.installMore': 'Install more',
   'home.work.title': 'Work',
   'home.work.tasks': 'Tasks',
   'home.work.notes': 'Notes',
@@ -107,6 +108,8 @@ export type ChatHomeProps = {
   onOpenFile?: (file: HomeFileRef) => void;
   /** Open an unread conversation from the Recent messages applet. */
   onOpenConversation?: (conversationId: string, agentId?: string) => void;
+  /** Open the portal app browser ("Install more" in the Apps applet). */
+  onOpenApps?: () => void;
   /** "Show all" for a widget (e.g. open the shell's Notifications view). */
   onOpenWidget?: (widgetId: string) => void;
   /** Called after a per-item action succeeds (e.g. mark-read → refresh a badge). */
@@ -202,6 +205,7 @@ export function ChatHome({
   onOpenUrl,
   onOpenFile,
   onOpenConversation,
+  onOpenApps,
   onOpenWidget,
   onActionPerformed,
   notificationsEnabled,
@@ -502,6 +506,7 @@ export function ChatHome({
                   if (onOpenConversation) onOpenConversation(conversationId, agentId);
                   else if (agentId) openAgent(agentId);
                 }}
+                onOpenApps={onOpenApps}
                 onReview={(next) => {
                   setReviewError(null);
                   setReviewComment('');
@@ -585,6 +590,7 @@ function HomeCardBody({
   openFile,
   onOpenConversation,
   onReview,
+  onOpenApps,
   onOpenUrl,
   onInstallApp,
   onGrant,
@@ -600,6 +606,7 @@ function HomeCardBody({
   openFile: (file: HomeFileRef) => void;
   onOpenConversation: (conversationId: string, agentId?: string) => void;
   onReview: (review: HomeWidgetReview) => void;
+  onOpenApps?: () => void;
   onOpenUrl?: (url: string) => void;
   onInstallApp?: (clientId: string) => void;
   onGrant?: (gap: HomePermissionGap) => void;
@@ -688,6 +695,17 @@ function HomeCardBody({
       <>
         <p className="nexus-chat-home__muted">{label('home.empty')}</p>
         {footer}
+        {def.id === 'apps' && onOpenApps ? (
+          <div className="nexus-chat-home__footer">
+            <button
+              type="button"
+              className="nexus-chat-home__showall"
+              onClick={onOpenApps}
+            >
+              {label('home.apps.installMore')}
+            </button>
+          </div>
+        ) : null}
       </>
     );
   }
@@ -890,6 +908,17 @@ function HomeCardBody({
           })}
         </ul>
         {footer}
+        {onOpenApps ? (
+          <div className="nexus-chat-home__footer">
+            <button
+              type="button"
+              className="nexus-chat-home__showall"
+              onClick={onOpenApps}
+            >
+              {label('home.apps.installMore')}
+            </button>
+          </div>
+        ) : null}
       </>
     );
   }

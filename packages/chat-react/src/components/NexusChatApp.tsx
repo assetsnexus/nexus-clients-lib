@@ -175,6 +175,8 @@ export type NexusChatAppProps = {
   homePublicFilesBaseUrl?: string;
   /** Portal origin for `/static/...` app assets. */
   homePortalBaseUrl?: string;
+  /** Open the portal app browser from the Apps applet ("Install more"). */
+  onHomeOpenApps?: () => void;
   /** OS/browser notification rail state (not chat activity). */
   notificationsEnabled?: boolean;
   onToggleNotifications?: (enabled: boolean) => void;
@@ -421,6 +423,7 @@ export function NexusChatApp({
   homeCache,
   homePublicFilesBaseUrl,
   homePortalBaseUrl,
+  onHomeOpenApps,
   notificationsEnabled,
   onToggleNotifications,
   onConfigureNotifications,
@@ -2600,6 +2603,7 @@ export function NexusChatApp({
                 onOpenUrl={onHomeOpenUrl}
                 onOpenFile={openFile}
                 onOpenConversation={openHomeConversation}
+                onOpenApps={onHomeOpenApps}
                 onOpenWidget={onHomeOpenWidget}
                 onActionPerformed={onHomeActionPerformed}
                 onInstallApp={onHomeInstallApp}
