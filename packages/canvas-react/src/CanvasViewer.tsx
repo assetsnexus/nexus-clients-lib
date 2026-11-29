@@ -25,6 +25,29 @@ import {
   canvasRevision,
   canvasTitle,
 } from './viewer-model.js';
+import {
+  applyDraftEdit,
+  createCanvasDraft,
+  draftSavePayload,
+  markDraftSaved,
+  type CanvasDraft,
+} from './draft.js';
+
+export type CanvasViewerApi = {
+  document: LoadedCanvas;
+  /** Apply a mirrored backend command live (no persistence). */
+  applyLiveEdit: (
+    args: Record<string, unknown>,
+  ) => { ok: true; slot: string; changed: boolean } | { ok: false; error: string };
+  /** Persist the dirty draft through `anx.storage.file.apply-edits`. */
+  save: () => Promise<{ ok: boolean; message?: string }>;
+  discard: () => void;
+  reload: () => Promise<void>;
+  isDirty: () => boolean;
+  errorsText: () => string;
+  /** Current live text for a file id (markdown when omitted). */
+  readText: (fileId?: string) => string | null;
+};
 
 export type CanvasViewerProps = {
   /** The host's command rail (same identity/auth as the applet). */
@@ -43,6 +66,8 @@ export type CanvasViewerProps = {
   renderEditAction?: (context: { prompt: string; document: LoadedCanvas }) => ReactNode;
   onClose?: () => void;
   onError?: (error: Error) => void;
+  /** Exposes the live draft/save API for a host surface binding. */
+  onReady?: (api: CanvasViewerApi | null) => void;
   compact?: boolean;
   className?: string;
   style?: CSSProperties;
@@ -99,12 +124,16 @@ export function CanvasViewer({
   renderEditAction,
   onClose,
   onError,
+  onReady,
   compact = false,
   className,
   style,
 }: CanvasViewerProps) {
   const colors = useMemo(() => palette(theme), [theme]);
   const [doc, setDoc] = useState<LoadedCanvas | null>(null);
+  const [draft, setDraft] = useState<CanvasDraft | null>(null);
+  const draftRef = useRef<CanvasDraft | null>(null);
+  draftRef.current = draft;
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showPermissions, setShowPermissions] = useState(false);
@@ -124,6 +153,7 @@ export function CanvasViewer({
     try {
       const next = await loadCanvasDocument(command, canvas);
       setDoc(next);
+      setDraft(createCanvasDraft(next));
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err ?? 'Canvas failed to load'));
       setError(e.message);
@@ -150,8 +180,11 @@ export function CanvasViewer({
 
   const srcdoc = useMemo(() => {
     if (!doc || doc.kind !== 'mini-app') return '';
-    return buildCanvasSrcdoc(doc.manifest, { html: doc.html, css: doc.css, js: doc.js });
-  }, [doc]);
+    const html = draft?.files.html?.text ?? doc.html;
+    const css = draft?.files.css?.text ?? doc.css;
+    const js = draft?.files.js?.text ?? doc.js;
+    return buildCanvasSrcdoc(doc.manifest, { html, css, js });
+  }, [doc, draft]);
 
   const onIframeLoad = useCallback(() => {
     if (!doc || doc.kind !== 'mini-app') return;
@@ -178,6 +211,78 @@ export function CanvasViewer({
       // Clipboard can be unavailable; the errors panel still shows the text.
     }
   }, []);
+
+  /** Apply a page-tool edit to the live draft (never persists). */
+  const applyLiveEdit = useCallback(
+    (args: Record<string, unknown>):
+      | { ok: true; slot: string; changed: boolean }
+      | { ok: false; error: string } => {
+      const current = draftRef.current;
+      if (!current) return { ok: false, error: 'Canvas is not ready' };
+      const { draft: next, result } = applyDraftEdit(current, args);
+      if (result.ok) setDraft(next);
+      return result;
+    },
+    [],
+  );
+
+  /** Persist every dirty draft slot through the region edit command. */
+  const saveDraft = useCallback(async (): Promise<{ ok: boolean; message?: string }> => {
+    const current = draftRef.current;
+    if (!current || !current.dirty.length) return { ok: true };
+    let next = current;
+    const failures: string[] = [];
+    for (const slot of [...current.dirty]) {
+      const file = next.files[slot];
+      if (!file?.fileId) {
+        failures.push(`${slot}: no file id`);
+        continue;
+      }
+      try {
+        const res: any = await command.send('anx.storage.file.apply-edits', draftSavePayload(file));
+        if (res?.ok === false || (typeof res?.responseCode === 'number' && res.responseCode >= 400)) {
+          const first = res?.errorObjects?.[0];
+          throw new Error(first?.message || res?.message || 'Save failed');
+        }
+        const body = res?.responseObject ?? res?.data ?? res ?? {};
+        next = markDraftSaved(next, slot, {
+          revisionNo: Number(body.revisionNo) || file.revisionNo,
+          sha256: typeof body.sha256 === 'string' ? body.sha256 : file.sha256,
+        });
+      } catch (err) {
+        failures.push(`${slot}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    setDraft(next);
+    return failures.length ? { ok: false, message: failures.join('; ') } : { ok: true };
+  }, [command]);
+
+  const discardDraft = useCallback(() => {
+    setDraft(doc ? createCanvasDraft(doc) : null);
+  }, [doc]);
+
+  useEffect(() => {
+    if (!doc || !draft || !onReady) return;
+    onReady({
+      document: doc,
+      applyLiveEdit,
+      save: saveDraft,
+      discard: discardDraft,
+      reload,
+      isDirty: () => (draftRef.current?.dirty.length ?? 0) > 0,
+      errorsText: () => errorsRef.current.toText(),
+      readText: (fileId?: string) => {
+        const current = draftRef.current;
+        if (!current) return null;
+        if (current.kind === 'markdown') return current.files.markdown?.text ?? null;
+        const slot = fileId
+          ? Object.values(current.files).find((file) => file.fileId === fileId)?.slot
+          : 'html';
+        return slot ? current.files[slot]?.text ?? null : null;
+      },
+    });
+    return () => onReady(null);
+  }, [doc, draft, onReady, applyLiveEdit, saveDraft, discardDraft, reload]);
 
   const shell: CSSProperties = {
     display: 'flex',
@@ -243,6 +348,17 @@ export function CanvasViewer({
         >
           {canvasErrorSummary(errorCount)}
         </button>
+        {draft && draft.dirty.length ? (
+          <>
+            <span style={{ ...badge, color: colors.accent }}>unsaved</span>
+            <button type="button" style={btn} onClick={() => void saveDraft()}>
+              Save
+            </button>
+            <button type="button" style={btn} onClick={discardDraft}>
+              Discard
+            </button>
+          </>
+        ) : null}
         {renderEditAction && doc ? renderEditAction({ prompt: buildCanvasEditPrompt(doc), document: doc }) : null}
         {!renderEditAction && onEditWithAi && doc ? (
           <button type="button" style={btn} onClick={() => onEditWithAi(buildCanvasEditPrompt(doc), doc)}>
@@ -318,7 +434,11 @@ export function CanvasViewer({
             {doc.truncated ? (
               <p style={{ ...muted, marginTop: 0 }}>Preview truncated — open the file to see all of it.</p>
             ) : null}
-            {renderMarkdown ? renderMarkdown(doc.content) : <pre style={{ whiteSpace: 'pre-wrap' }}>{doc.content}</pre>}
+            {renderMarkdown ? (
+              renderMarkdown(draft?.files.markdown?.text ?? doc.content)
+            ) : (
+              <pre style={{ whiteSpace: 'pre-wrap' }}>{draft?.files.markdown?.text ?? doc.content}</pre>
+            )}
           </div>
         ) : null}
         {doc?.kind === 'mini-app' ? (

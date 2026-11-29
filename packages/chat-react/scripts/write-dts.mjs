@@ -40,6 +40,7 @@ export type NexusChatAppProps = Record<string, unknown> & {
   }>;
   /** Page tools for the open screen; swapped with the setPageTools controller method. */
   pageTools?: import('@nexus/chat-core').PageToolSource | null;
+  surfacePageTools?: import('@nexus/chat-core').PageToolSource | null;
   confirmSurfaceSave?: (label: string) => Promise<boolean> | boolean;
   /** Home dashboard layout (widget order / hidden ids). */
   homeLayout?: import('@nexus/chat-home').HomeLayoutConfig;

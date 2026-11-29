@@ -24,9 +24,22 @@ export type CanvasViewerProps = {
   renderEditAction?: (context: { prompt: string; document: LoadedCanvas }) => ReactNode;
   onClose?: () => void;
   onError?: (error: Error) => void;
+  onReady?: (api: CanvasViewerApi | null) => void;
   compact?: boolean;
   className?: string;
   style?: CSSProperties;
+};
+export type CanvasViewerApi = {
+  document: LoadedCanvas;
+  applyLiveEdit: (
+    args: Record<string, unknown>,
+  ) => { ok: true; slot: string; changed: boolean } | { ok: false; error: string };
+  save: () => Promise<{ ok: boolean; message?: string }>;
+  discard: () => void;
+  reload: () => Promise<void>;
+  isDirty: () => boolean;
+  errorsText: () => string;
+  readText: (fileId?: string) => string | null;
 };
 export declare function CanvasViewer(props: CanvasViewerProps): JSX.Element;
 

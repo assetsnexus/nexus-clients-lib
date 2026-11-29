@@ -286,6 +286,8 @@ export type NexusChatAppProps = {
    * changes, without rebuilding the controller.
    */
   pageTools?: PageToolSource | null;
+  /** Host-provided live-surface tools (e.g. a remote canvas window). */
+  surfacePageTools?: PageToolSource | null;
   /** Confirm persisting live client-surface changes (surface_save). */
   confirmSurfaceSave?: (label: string) => Promise<boolean> | boolean;
   /**
@@ -463,6 +465,7 @@ export function NexusChatApp({
   tools: toolsProp,
   clientTools: clientToolsProp = null,
   pageTools: pageToolsProp = null,
+  surfacePageTools = null,
   confirmSurfaceSave,
   dataAccessTransport = 'command',
   openQuestion = null,
@@ -663,9 +666,13 @@ export function NexusChatApp({
   useEffect(() => {
     applyPageToolsProp(
       chat,
-      mergePageToolSources(pageToolsPropRef.current ?? null, surfaceToolsRef.current),
+      mergePageToolSources(
+        pageToolsPropRef.current ?? null,
+        surfacePageTools,
+        surfaceToolsRef.current,
+      ),
     );
-  }, [chat, pageToolsProp, surfaceVersion]);
+  }, [chat, pageToolsProp, surfacePageTools, surfaceVersion]);
 
   // Re-register standing tools when the prop changes (a rebuilt controller
   // already received them through `tools` above).
