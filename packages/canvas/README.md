@@ -39,3 +39,27 @@ const bridge = createCanvasHostBridge({
 });
 window.addEventListener('message', (event) => void bridge.handleMessage(event));
 ```
+
+## Opening a canvas (host view or portal)
+
+`openCanvas(target, host)` opens a canvas in the host's native view when one
+exists, and otherwise redirects to the current region's portal deep link. The
+portal origin is derived from the region URL (`*.region.<suffix>` →
+`portal.<suffix>`) unless the host passes one explicitly.
+
+```ts
+import { openCanvas } from '@nexus/canvas';
+
+await openCanvas(
+  { workspaceId, fileId, name },
+  {
+    // Electron / mobile / desktop: return false to fall back to the portal.
+    openCanvas: (target) => bridge.openCanvasWindow(target),
+    openExternal: (url) => bridge.openExternal(url),
+    regionBaseUrl: config.nexusIssuer,     // or pass portalBaseUrl
+  },
+);
+// → 'host' | 'portal' | 'unavailable'
+```
+
+Portal links are `/user|/b2b/workspaces/:workspaceId?fileId=…&folderId=…`.
