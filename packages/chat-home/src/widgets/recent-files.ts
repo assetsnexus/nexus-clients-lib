@@ -7,6 +7,7 @@ import {
   num,
   unwrapCommandResult,
 } from '../command.js';
+import { resolvePublicAssetUrl } from '../assets.js';
 
 export type HomeFileSource = 'storage' | 'workspace' | 'data_room';
 
@@ -22,6 +23,8 @@ export type HomeRecentFileItem = {
   source: HomeFileSource;
   sourceId?: string;
   sourceName?: string;
+  /** Short-lived browser URL, so a click opens the file in the host viewer. */
+  url?: string;
   /** Agent-recognisable open path (`bfstorage://<workspaceId>/<fileId>`). */
   openPath?: string;
 };
@@ -120,6 +123,26 @@ export const recentFilesWidget: HomeWidgetDefinition<HomeRecentFileItem[]> = {
       };
     });
 
-    return { status: 'ok', data: labelled };
+    // Mint a short-lived display URL per visible row so a click can open the file
+    // in the chat's viewer without another command at click time.
+    const withUrls = await Promise.all(
+      labelled.map(async (item) => {
+        try {
+          const body = asRecord(
+            unwrapCommandResult(
+              await ctx.command.send('anx.file.display-url', { fileId: item.id }),
+            ),
+          );
+          const url = firstStr(body.url, body.publicUrl, body.downloadUrl);
+          return url
+            ? { ...item, url: resolvePublicAssetUrl(url, ctx.publicFilesBaseUrl) }
+            : item;
+        } catch {
+          return item;
+        }
+      }),
+    );
+
+    return { status: 'ok', data: withUrls };
   },
 };

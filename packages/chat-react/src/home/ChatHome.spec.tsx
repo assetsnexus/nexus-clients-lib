@@ -19,6 +19,7 @@ const EMPTY_ROUTES: Routes = {
   'anx.tasks.list': () => ({ items: [] }),
   'anx.notes.list': () => ({ items: [] }),
   'anx.file.list': () => ({ items: [] }),
+  'anx.file.display-url': () => ({ url: null }),
   'anx.workspace.list.all': () => ({ items: [] }),
   'anx.data-room.list': () => ({ items: [] }),
   'anx.action-inbox.list': () => ({ items: [] }),

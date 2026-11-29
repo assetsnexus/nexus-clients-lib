@@ -623,10 +623,13 @@ function HomeCardBody({
           const actions = actionsFor(item);
           const onActivate = () => {
             if (isRecentFiles) {
+              const url = text(item.url);
               openFile({
                 id,
                 name: text(item.name) || title,
                 mimeType: text(item.contentType),
+                url,
+                downloadUrl: url,
                 openPath: text(item.openPath),
               });
               return;

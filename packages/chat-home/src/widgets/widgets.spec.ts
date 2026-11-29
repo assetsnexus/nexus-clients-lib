@@ -261,21 +261,26 @@ describe('recent files widget', () => {
   it('maps file records and builds the open path', async () => {
     const out = await runHomeWidget(
       recentFilesWidget,
-      ctx({
-        'anx.file.list': () =>
-          ok({
-            items: [
-              {
-                _id: 'f1',
-                originalName: 'report.pdf',
-                workspaceId: 'w1',
-                contentType: 'application/pdf',
-                sizeBytes: 2048,
-                updatedAt: '2026-04-01T00:00:00.000Z',
-              },
-            ],
-          }),
-      }),
+      ctx(
+        {
+          'anx.file.list': () =>
+            ok({
+              items: [
+                {
+                  _id: 'f1',
+                  originalName: 'report.pdf',
+                  workspaceId: 'w1',
+                  contentType: 'application/pdf',
+                  sizeBytes: 2048,
+                  updatedAt: '2026-04-01T00:00:00.000Z',
+                },
+              ],
+            }),
+          'anx.file.display-url': () => ok({ url: '/public-files/files/f1.pdf' }),
+        },
+        undefined,
+        { publicFilesBaseUrl: 'https://r.example' },
+      ),
     );
     expect(out.status).toBe('ok');
     expect(out.data?.[0]).toMatchObject({
@@ -284,6 +289,7 @@ describe('recent files widget', () => {
       openPath: 'bfstorage://w1/f1',
       sizeBytes: 2048,
       source: 'workspace',
+      url: 'https://r.example/public-files/files/f1.pdf',
     });
   });
 
