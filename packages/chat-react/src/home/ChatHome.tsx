@@ -73,6 +73,8 @@ export type ChatHomeProps = {
   onOpenFile?: (file: HomeFileRef) => void;
   /** "Show all" for a widget (e.g. open the shell's Notifications view). */
   onOpenWidget?: (widgetId: string) => void;
+  /** Called after a per-item action succeeds (e.g. mark-read → refresh a badge). */
+  onActionPerformed?: (widgetId: string, actionId: string) => void;
   /** Existing install rail: open the portal app install page. */
   onInstallApp?: (clientId: string) => void;
   /** Existing grant rail: open the elevation / permissions prompt. */
@@ -154,6 +156,7 @@ export function ChatHome({
   onOpenUrl,
   onOpenFile,
   onOpenWidget,
+  onActionPerformed,
   onInstallApp,
   onGrant,
   onError,
@@ -172,6 +175,8 @@ export function ChatHome({
   onOpenFileRef.current = onOpenFile;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const onActionPerformedRef = useRef(onActionPerformed);
+  onActionPerformedRef.current = onActionPerformed;
   const stableIdentity = useMemo<HomeIdentity>(
     () => ({
       key: identity.key,
@@ -297,6 +302,7 @@ export function ChatHome({
     ) => {
       try {
         await action.perform(ctx, item);
+        onActionPerformedRef.current?.(def.id, action.id);
       } catch (error) {
         onErrorRef.current?.(error instanceof Error ? error.message : String(error));
       }

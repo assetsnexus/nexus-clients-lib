@@ -172,6 +172,8 @@ export type NexusChatAppProps = {
   onHomeOpenUrl?: (url: string) => void;
   /** "Show all" for a home widget (e.g. open the shell's Notifications view). */
   onHomeOpenWidget?: (widgetId: string) => void;
+  /** Called after a home item action (e.g. mark-read → refresh a shell badge). */
+  onHomeActionPerformed?: (widgetId: string, actionId: string) => void;
   /** Open a file in the built-in viewer (shell deep-link / home widget). */
   openFileRequest?: {
     file: {
@@ -407,6 +409,7 @@ export function NexusChatApp({
   homePublicFilesBaseUrl,
   onHomeOpenUrl,
   onHomeOpenWidget,
+  onHomeActionPerformed,
   openFileRequest,
   onHomeInstallApp,
   onHomeGrant,
@@ -2507,6 +2510,7 @@ export function NexusChatApp({
                 onOpenUrl={onHomeOpenUrl}
                 onOpenFile={openFile}
                 onOpenWidget={onHomeOpenWidget}
+                onActionPerformed={onHomeActionPerformed}
                 onInstallApp={onHomeInstallApp}
                 onGrant={onHomeGrant}
                 onError={(message) => setListError(message)}

@@ -47,6 +47,7 @@ export type NexusChatAppProps = Record<string, unknown> & {
   homePublicFilesBaseUrl?: string;
   onHomeOpenUrl?: (url: string) => void;
   onHomeOpenWidget?: (widgetId: string) => void;
+  onHomeActionPerformed?: (widgetId: string, actionId: string) => void;
   openFileRequest?: {
     file: {
       id: string;
@@ -73,6 +74,7 @@ export type ChatHomeProps = Record<string, unknown> & {
   onOpenUrl?: (url: string) => void;
   onOpenFile?: (file: import('@nexus/chat-home').HomeFileRef) => void;
   onOpenWidget?: (widgetId: string) => void;
+  onActionPerformed?: (widgetId: string, actionId: string) => void;
 };
 export declare const ChatHome: ComponentType<ChatHomeProps>;
 export type NexusChatWidgetMode = 'floating' | 'split';
