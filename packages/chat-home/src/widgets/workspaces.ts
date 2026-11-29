@@ -32,6 +32,8 @@ export type WorkspaceAppletItem = {
   workspaceName?: string;
   /** Canvas rows: the markdown file to open in the viewer. */
   fileId?: string;
+  /** Canvas rows: a mini-app folder (manifest.json + entry). */
+  folderId?: string;
   fileName?: string;
   mimeType?: string;
   /** Canvas rows: `.plan.md` (an agent/plan doc) rather than a plain markdown canvas. */
@@ -148,20 +150,26 @@ async function loadCanvasTab(
   const canvases: WorkspaceAppletItem[] = [];
   for (const workspace of workspaces) {
     for (const item of workspace.items) {
-      if (!isMarkdown(item)) continue;
       const fileId = firstStr(item.fileId);
-      if (!fileId) continue;
+      const entityType = str(item.entityType);
+      const folderId =
+        firstStr(item.folderId) ??
+        (entityType === 'storage_folder' ? firstStr(item.entityId, item.id) : undefined);
+      // A folder-shaped canvas is a mini-app even though its name ends in .md.
+      if (!fileId && !folderId) continue;
+      if (!folderId && !isMarkdown(item)) continue;
       const fileName = firstStr(item.label, item.title, item.fileName) ?? 'canvas.md';
-      const plan = PLAN_FILE.test(fileName);
+      const plan = !folderId && PLAN_FILE.test(fileName);
       canvases.push({
-        id: `${workspace.id}:${fileId}`,
+        id: `${workspace.id}:${folderId ?? fileId}`,
         kind: 'canvas',
         title: fileName.replace(/\.plan\.md$/i, '').replace(/\.md$/i, ''),
-        subtitle: `${workspace.name}${plan ? ' · plan' : ' · markdown'}`,
+        subtitle: `${workspace.name}${plan ? ' · plan' : folderId ? ' · mini-app' : ' · markdown'}`,
         updatedAt: workspace.updatedAt,
         workspaceId: workspace.id,
         workspaceName: workspace.name,
         fileId,
+        folderId,
         fileName,
         mimeType: firstStr(item.mimeType) ?? 'text/markdown',
         plan,

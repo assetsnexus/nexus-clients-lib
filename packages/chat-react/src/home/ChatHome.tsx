@@ -67,6 +67,7 @@ const DEFAULT_LABELS: Record<string, string> = {
   'home.workspaces.canvases': 'Canvases',
   'home.workspaces.count': 'workspaces',
   'home.workspaces.canvasCount': 'canvases',
+  'home.workspaces.create': 'Create',
   'home.recentFiles.title': 'Recent files',
   'home.recentFiles.storage': 'Storage',
   'home.recentFiles.workspace': 'Workspace',
@@ -115,6 +116,19 @@ export type ChatHomeProps = {
   onOpenConversation?: (conversationId: string, agentId?: string) => void;
   /** Open a workspace row from the Workspaces applet. */
   onOpenWorkspace?: (workspaceId: string, name?: string) => void;
+  /**
+   * Open a canvas in the host's canvas viewer. A `folderId` selects the
+   * sandboxed mini-app runtime; a `fileId` is a markdown canvas.
+   */
+  onOpenCanvas?: (ref: {
+    fileId?: string;
+    folderId?: string;
+    workspaceId?: string;
+    name?: string;
+    mimeType?: string;
+  }) => void;
+  /** Create a canvas from the Workspaces applet (host shows the dialog). */
+  onCreateCanvas?: () => void;
   /** Open the portal app browser ("Install more" in the Apps applet). */
   onOpenApps?: () => void;
   /** "Show all" for a widget (e.g. open the shell's Notifications view). */
@@ -218,6 +232,8 @@ export function ChatHome({
   onOpenFile,
   onOpenConversation,
   onOpenWorkspace,
+  onOpenCanvas,
+  onCreateCanvas,
   onOpenApps,
   onOpenWidget,
   onActionPerformed,
@@ -489,6 +505,17 @@ export function ChatHome({
                     ) : null}
                   </div>
                 ) : null}
+                {def.id === 'workspaces' && onCreateCanvas ? (
+                  <button
+                    type="button"
+                    className="nexus-chat-home__iconbtn"
+                    title={label('home.workspaces.create')}
+                    aria-label={label('home.workspaces.create')}
+                    onClick={onCreateCanvas}
+                  >
+                    <span aria-hidden="true">＋</span>
+                  </button>
+                ) : null}
                 {def.variants?.length ? (
                   <div className="nexus-chat-home__variants" role="tablist">
                     {def.variants.map((variant) => (
@@ -520,6 +547,7 @@ export function ChatHome({
                   else if (agentId) openAgent(agentId);
                 }}
                 onOpenWorkspace={onOpenWorkspace}
+                onOpenCanvas={onOpenCanvas}
                 onOpenApps={onOpenApps}
                 onReview={(next) => {
                   setReviewError(null);
@@ -605,6 +633,7 @@ function HomeCardBody({
   onOpenConversation,
   onReview,
   onOpenWorkspace,
+  onOpenCanvas,
   onOpenApps,
   onOpenUrl,
   onInstallApp,
@@ -622,6 +651,13 @@ function HomeCardBody({
   onOpenConversation: (conversationId: string, agentId?: string) => void;
   onReview: (review: HomeWidgetReview) => void;
   onOpenWorkspace?: (workspaceId: string, name?: string) => void;
+  onOpenCanvas?: (ref: {
+    fileId?: string;
+    folderId?: string;
+    workspaceId?: string;
+    name?: string;
+    mimeType?: string;
+  }) => void;
   onOpenApps?: () => void;
   onOpenUrl?: (url: string) => void;
   onInstallApp?: (clientId: string) => void;
@@ -735,17 +771,30 @@ function HomeCardBody({
             const kind = text(item.kind);
             const workspaceId = text(item.workspaceId);
             const fileId = text(item.fileId);
+            const folderId = text(item.folderId);
             const fileName = text(item.fileName) || text(item.title) || 'canvas.md';
             const plan = item.plan === true;
             const when = relativeTime(text(item.updatedAt), locale);
             const onActivate = () => {
-              if (kind === 'canvas' && fileId) {
-                openFile({
-                  id: fileId,
-                  name: fileName,
-                  mimeType: text(item.mimeType) || 'text/markdown',
-                });
-                return;
+              if (kind === 'canvas') {
+                if (onOpenCanvas && (fileId || folderId)) {
+                  onOpenCanvas({
+                    ...(fileId ? { fileId } : {}),
+                    ...(folderId ? { folderId } : {}),
+                    workspaceId,
+                    name: fileName,
+                    mimeType: text(item.mimeType) || 'text/markdown',
+                  });
+                  return;
+                }
+                if (fileId) {
+                  openFile({
+                    id: fileId,
+                    name: fileName,
+                    mimeType: text(item.mimeType) || 'text/markdown',
+                  });
+                  return;
+                }
               }
               if (workspaceId) onOpenWorkspace?.(workspaceId, text(item.title));
             };
@@ -758,7 +807,7 @@ function HomeCardBody({
                   type="button"
                   className="nexus-chat-home__row-main"
                   onClick={onActivate}
-                  disabled={!workspaceId && !fileId}
+                  disabled={!workspaceId && !fileId && !folderId}
                 >
                   <strong>{text(item.title)}</strong>
                   {text(item.subtitle) ? (
@@ -1074,21 +1123,33 @@ function HomeCardBody({
 }
 
 /**
- * An app/agent image that degrades to its initials fallback when the URL is
- * missing or fails to load (portal down, stale asset, blocked origin). A broken
- * browser placeholder must never leak into the dashboard.
+ * Image that degrades to its fallback when the URL is missing or fails to load.
+ * Kept local so a broken remote logo never renders a broken-image glyph in the
+ * applets (SafeImage was unintentionally dropped by an earlier revert).
  */
 function SafeImage({
   src,
+  alt,
   className,
   fallback,
 }: {
   src?: string;
-  className: string;
-  fallback: ReactNode;
+  alt?: string;
+  className?: string;
+  fallback?: ReactNode;
 }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  if (!src || failed) return <>{fallback}</>;
-  return <img className={className} src={src} alt="" onError={() => setFailed(true)} />;
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+  if (!src || failed) return <>{fallback ?? null}</>;
+  return (
+    <img
+      src={src}
+      alt={alt ?? ''}
+      className={className}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
 }
