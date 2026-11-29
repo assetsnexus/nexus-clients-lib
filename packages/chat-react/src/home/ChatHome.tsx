@@ -548,6 +548,7 @@ export function ChatHome({
                 }}
                 onOpenWorkspace={onOpenWorkspace}
                 onOpenCanvas={onOpenCanvas}
+                onCreateCanvas={onCreateCanvas}
                 onOpenApps={onOpenApps}
                 onReview={(next) => {
                   setReviewError(null);
@@ -634,6 +635,7 @@ function HomeCardBody({
   onReview,
   onOpenWorkspace,
   onOpenCanvas,
+  onCreateCanvas,
   onOpenApps,
   onOpenUrl,
   onInstallApp,
@@ -658,6 +660,7 @@ function HomeCardBody({
     name?: string;
     mimeType?: string;
   }) => void;
+  onCreateCanvas?: () => void;
   onOpenApps?: () => void;
   onOpenUrl?: (url: string) => void;
   onInstallApp?: (clientId: string) => void;
@@ -746,6 +749,11 @@ function HomeCardBody({
     return (
       <>
         <p className="nexus-chat-home__muted">{label('home.empty')}</p>
+        {def.id === 'workspaces' && state?.variant === 'canvases' && onCreateCanvas ? (
+          <button type="button" className="nexus-chat__btn" onClick={onCreateCanvas}>
+            {label('home.workspaces.create')}
+          </button>
+        ) : null}
         {footer}
         {def.id === 'apps' && onOpenApps ? (
           <div className="nexus-chat-home__footer">
