@@ -81,6 +81,14 @@ export {
   type SurfacePageToolSource,
   type SurfaceSaveResult,
 } from './surface-binding.js';
+export {
+  buildCrmLeadSurfaceBinding,
+  changedCrmLeadFields,
+  CRM_LEAD_EDITABLE_FIELDS,
+  type CrmLeadEditableField,
+  type CrmLeadSurfaceSnapshot,
+  type CrmLeadSurfaceOptions,
+} from './crm-lead-surface.js';
 import { StreamEndpointResolver } from './stream/stream-endpoint-resolver.js';
 import {
   LiveAttachSession,
@@ -1462,6 +1470,58 @@ export function selectClientToolHandler(
   if (entry) return (args) => entry.handler(args);
   if (pageTools?.canExecute?.(name)) return (args, context) => pageTools.execute(name, args, context);
   return undefined;
+}
+
+/**
+ * Merge several page-tool sources into one.
+ *
+ * Earlier sources win on a name collision; execution dispatches to the first
+ * source that can handle the tool. `afterResult` runs on every source that
+ * provides it (each decides whether the result is relevant), and `pointer`
+ * returns the first non-null pointer.
+ *
+ * Framework-free so the portal (`chat-vue2`), desktop (`chat-react`) and any SDK
+ * consumer can merge a host page source with live-surface sources without a
+ * second mechanism. The desktop's `chat-react` helper predates this one; new
+ * hosts should use this so the merge semantics stay identical.
+ */
+export function mergePageToolSources(
+  ...sources: Array<PageToolSource | null | undefined>
+): PageToolSource | null {
+  const list = sources.filter((source): source is PageToolSource => Boolean(source));
+  if (!list.length) return null;
+  if (list.length === 1) return list[0];
+  return {
+    schemas() {
+      const byName = new Map<string, PageToolSchema>();
+      for (const source of list) {
+        for (const schema of source.schemas()) {
+          if (!byName.has(schema.name)) byName.set(schema.name, schema);
+        }
+      }
+      return [...byName.values()];
+    },
+    canExecute(name) {
+      return list.some((source) => source.canExecute(name));
+    },
+    async execute(name, args, context) {
+      const hit = list.find((source) => source.canExecute(name));
+      if (!hit) throw new Error(`No page tool source can execute ${name}`);
+      return hit.execute(name, args, context);
+    },
+    async afterResult(result, context) {
+      for (const source of list) {
+        if (source.afterResult) await source.afterResult(result, context);
+      }
+    },
+    pointer() {
+      for (const source of list) {
+        const pointer = source.pointer?.();
+        if (pointer) return pointer;
+      }
+      return null;
+    },
+  };
 }
 
 export type NexusChat = {

@@ -5,6 +5,7 @@ import {
   createNexusChat,
   DEFAULT_I18N,
   DEFAULT_FEATURES,
+  mergePageToolSources,
   selectClientToolHandler,
 } from './index.js';
 
@@ -172,6 +173,65 @@ describe('chat-core', () => {
       execute: () => ({ ok: true }),
     });
     chat.setPageTools(null);
+  });
+
+  it('merges page-tool sources: earlier wins on name, dispatch and hooks fan out', async () => {
+    const calls: string[] = [];
+    const host = {
+      schemas: () => [
+        { name: 'anx.page.navigate', description: 'Navigate' },
+        { name: 'anx.crm.lead.update', description: 'Host update' },
+      ],
+      canExecute: (name: string) => name === 'anx.page.navigate' || name === 'anx.crm.lead.update',
+      execute: async (name: string) => {
+        calls.push(`host:${name}`);
+        return { ok: true, from: 'host' };
+      },
+      afterResult: async () => {
+        calls.push('host:afterResult');
+      },
+      pointer: () => ({ path: '/sp/crm/leads/l1' }),
+    };
+    const surface = {
+      schemas: () => [
+        { name: 'anx.crm.lead.update', description: 'Live surface update' },
+        { name: 'surface_save', description: 'Save' },
+      ],
+      canExecute: (name: string) => name === 'anx.crm.lead.update' || name === 'surface_save',
+      execute: async (name: string) => {
+        calls.push(`surface:${name}`);
+        return { ok: true, from: 'surface' };
+      },
+    };
+
+    const merged = mergePageToolSources(host, surface)!;
+    expect(merged).not.toBeNull();
+
+    // Earlier source wins on a name collision.
+    const schemas = merged.schemas();
+    expect(schemas.find((s) => s.name === 'anx.crm.lead.update')?.description).toBe('Host update');
+    expect(schemas.map((s) => s.name)).toEqual([
+      'anx.page.navigate',
+      'anx.crm.lead.update',
+      'surface_save',
+    ]);
+
+    // Dispatch goes to the first source that can handle the tool.
+    expect(merged.canExecute('anx.page.navigate')).toBe(true);
+    expect(merged.canExecute('surface_save')).toBe(true);
+    expect(merged.canExecute('nope')).toBe(false);
+    await merged.execute('anx.crm.lead.update', {}, { conversationId: 'c1' });
+    await merged.execute('surface_save', {}, { conversationId: 'c1' });
+    expect(calls).toEqual(['host:anx.crm.lead.update', 'surface:surface_save']);
+
+    // afterResult runs on every source that provides it; pointer is first non-null.
+    await merged.afterResult?.({ ok: true }, { conversationId: 'c1' });
+    expect(calls).toContain('host:afterResult');
+    expect(merged.pointer?.()).toEqual({ path: '/sp/crm/leads/l1' });
+
+    // Null/undefined sources are ignored; a single source is returned as-is.
+    expect(mergePageToolSources(null, undefined)).toBeNull();
+    expect(mergePageToolSources(host)).toBe(host);
   });
 
   it('defaults spendLimits to true', () => {
