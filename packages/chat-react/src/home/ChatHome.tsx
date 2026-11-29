@@ -40,7 +40,8 @@ const DEFAULT_LABELS: Record<string, string> = {
 };
 
 export type ChatHomeProps = {
-  chat: NexusChat;
+  /** Chat controller. Optional for a standalone Home view that supplies `onOpenAgent`. */
+  chat?: NexusChat;
   client: CommandClient;
   identity: HomeIdentity;
   cache: HomeCache;
@@ -55,6 +56,8 @@ export type ChatHomeProps = {
   locale?: string;
   /** Chat translator; falls back to English labels. */
   t?: (key: string, vars?: Record<string, unknown>) => string;
+  /** Open an app agent (defaults to resuming its thread through `chat`). */
+  onOpenAgent?: (agentId: string) => void | Promise<void>;
   /** Open an item's deep link (portal / app). */
   onOpenUrl?: (url: string) => void;
   /** Existing install rail: open the portal app install page. */
@@ -119,14 +122,36 @@ export function ChatHome({
   refreshToken = 0,
   locale,
   t,
+  onOpenAgent,
   onOpenUrl,
   onInstallApp,
   onGrant,
   onError,
 }: ChatHomeProps) {
+  /**
+   * Hosts pass inline callbacks and identity objects; keep the loader graph stable
+   * or every parent render would re-create `ctx` -> reload every widget.
+   */
+  const tRef = useRef(t);
+  tRef.current = t;
+  const onOpenUrlRef = useRef(onOpenUrl);
+  onOpenUrlRef.current = onOpenUrl;
+  const onOpenAgentRef = useRef(onOpenAgent);
+  onOpenAgentRef.current = onOpenAgent;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const stableIdentity = useMemo<HomeIdentity>(
+    () => ({
+      key: identity.key,
+      userId: identity.userId,
+      orgId: identity.orgId,
+      locale: identity.locale,
+    }),
+    [identity.key, identity.userId, identity.orgId, identity.locale],
+  );
   const label = useCallback(
-    (key: string) => (t ? t(key) : DEFAULT_LABELS[key] ?? key),
-    [t],
+    (key: string) => (tRef.current ? tRef.current(key) : DEFAULT_LABELS[key] ?? key),
+    [],
   );
 
   const [states, setStates] = useState<Record<string, WidgetState>>({});
@@ -147,14 +172,17 @@ export function ChatHome({
     () => ({
       command: { send: (command, payload) => client.send(command, payload) },
       cache,
-      identity,
+      identity: stableIdentity,
       locale,
       t: label,
-      openConversation: (agentId) => void openContactThread(chat, agentId),
-      openUrl: onOpenUrl,
+      openConversation: (agentId) => {
+        if (onOpenAgentRef.current) void onOpenAgentRef.current(agentId);
+        else if (chat) void openContactThread(chat, agentId);
+      },
+      openUrl: (url) => onOpenUrlRef.current?.(url),
       now: () => Date.now(),
     }),
-    [client, cache, identity, locale, label, chat, onOpenUrl],
+    [client, cache, stableIdentity, locale, label, chat],
   );
 
   const loadOne = useCallback(
@@ -164,7 +192,7 @@ export function ChatHome({
         ...prev,
         [def.id]: { variant, result: prev[def.id]?.result ?? null, loading: true },
       }));
-      const key = homeCacheKey(def.id, identity.key, variant);
+      const key = homeCacheKey(def.id, stableIdentity.key, variant);
       const cached = await readCachedHomeWidget(cache, key);
       if (runId !== runIdRef.current) return;
       if (cached) {
@@ -175,7 +203,7 @@ export function ChatHome({
       await writeCachedHomeWidget(cache, key, fresh);
       setStates((prev) => ({ ...prev, [def.id]: { variant, result: fresh, loading: false } }));
     },
-    [cache, ctx, identity.key],
+    [cache, ctx, stableIdentity.key],
   );
 
   const loadAll = useCallback(() => {
@@ -183,10 +211,10 @@ export function ChatHome({
     for (const def of defs) {
       const variant = def.defaultVariant || def.variants?.[0]?.id;
       void loadOne(def, variant).catch((error: unknown) => {
-        onError?.(error instanceof Error ? error.message : String(error));
+        onErrorRef.current?.(error instanceof Error ? error.message : String(error));
       });
     }
-  }, [defs, loadOne, onError]);
+  }, [defs, loadOne]);
 
   useEffect(() => {
     loadAll();
@@ -199,19 +227,24 @@ export function ChatHome({
     (def: HomeWidgetDefinition, variant: HomeWidgetVariant) => {
       runIdRef.current += 1;
       void loadOne(def, variant.id).catch((error: unknown) =>
-        onError?.(error instanceof Error ? error.message : String(error)),
+        onErrorRef.current?.(error instanceof Error ? error.message : String(error)),
       );
     },
-    [loadOne, onError],
+    [loadOne],
   );
 
   const openAgent = useCallback(
     (agentId: string) => {
-      void openContactThread(chat, agentId).catch((error: unknown) =>
-        onError?.(error instanceof Error ? error.message : String(error)),
+      const run = onOpenAgentRef.current
+        ? Promise.resolve(onOpenAgentRef.current(agentId))
+        : chat
+          ? openContactThread(chat, agentId)
+          : Promise.resolve();
+      void run.catch((error: unknown) =>
+        onErrorRef.current?.(error instanceof Error ? error.message : String(error)),
       );
     },
-    [chat, onError],
+    [chat],
   );
 
   if (!defs.length) return null;
