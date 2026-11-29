@@ -30,6 +30,16 @@ export type CreateCanvasInput = {
   template?: CanvasTemplate;
   /** User-edited base folder (optional). */
   basePath?: string;
+  /**
+   * Existing folder to create inside (from the storage picker). Wins over
+   * `basePath`; the folder must belong to `workspaceId`.
+   */
+  folderId?: string;
+  /**
+   * Explicit encryption tier. When omitted it follows bucket scope + visibility
+   * (org-visible org bucket → org DEK, otherwise member key).
+   */
+  encryptionTier?: 'org' | 'user-known';
   /** Markdown body for the markdown template. */
   content?: string;
   /** Entry HTML for the html template (fragment or full document). */
@@ -260,10 +270,13 @@ export async function createCanvas(
   const canvasName = segments[segments.length - 1] ?? canvasFileName(input.name);
   const baseSegments = segments.slice(0, -1);
   const encryptionTier =
-    input.bucketScope === 'org' && (input.visibility ?? 'member') === 'org'
+    input.encryptionTier ??
+    (input.bucketScope === 'org' && (input.visibility ?? 'member') === 'org'
       ? 'org'
-      : 'user-known';
-  const baseFolderId = await ensureFolderChain(command, input.workspaceId, baseSegments);
+      : 'user-known');
+  const baseFolderId = input.folderId
+    ? input.folderId
+    : await ensureFolderChain(command, input.workspaceId, baseSegments);
 
   if (template === 'markdown') {
     const fileId = await uploadText(command, {
