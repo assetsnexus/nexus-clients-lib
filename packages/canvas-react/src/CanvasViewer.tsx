@@ -12,6 +12,7 @@ import {
   canvasLabel,
   CanvasErrorCollector,
   createCanvasHostBridge,
+  createCanvasWatcher,
   loadCanvasDocument,
   type CanvasCommandClient,
   type CanvasDocumentRef,
@@ -138,6 +139,7 @@ export function CanvasViewer({
   const [loading, setLoading] = useState(true);
   const [showPermissions, setShowPermissions] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
+  const [upstreamChanged, setUpstreamChanged] = useState(false);
   const [, bumpErrors] = useState(0);
 
   const errorsRef = useRef(new CanvasErrorCollector());
@@ -148,6 +150,7 @@ export function CanvasViewer({
   const reload = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setUpstreamChanged(false);
     errorsRef.current.clear();
     bumpErrors((n) => n + 1);
     try {
@@ -166,6 +169,35 @@ export function CanvasViewer({
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // Phase 4: live reload while this canvas is open. A clean draft reloads; a
+  // dirty draft is never clobbered (the user is told and can Reload explicitly).
+  useEffect(() => {
+    if (!doc) return;
+    const target =
+      doc.kind === 'markdown'
+        ? { fileId: doc.file.fileId, revisionNo: doc.file.revisionNo, sha256: doc.file.sha256 }
+        : (() => {
+            const entry = (doc.manifest.entry ?? 'index.html').toLowerCase();
+            const meta = doc.files.find((file) => file.name.toLowerCase() === entry) ?? doc.files[0];
+            return { fileId: meta?.fileId, revisionNo: meta?.revisionNo, sha256: meta?.sha256 };
+          })();
+    if (!target.fileId) return;
+    const watcher = createCanvasWatcher(
+      command,
+      {
+        fileId: target.fileId,
+        intervalMs: 3000,
+        initial: { revisionNo: target.revisionNo ?? 0, sha256: target.sha256 },
+      },
+      () => {
+        if ((draftRef.current?.dirty.length ?? 0) > 0) setUpstreamChanged(true);
+        else void reload();
+      },
+    );
+    watcher.start();
+    return () => watcher.stop();
+  }, [doc, command, reload]);
 
   // One window listener; forwards to whichever bridge is current.
   useEffect(() => {
@@ -358,6 +390,14 @@ export function CanvasViewer({
               Discard
             </button>
           </>
+        ) : null}
+        {upstreamChanged ? (
+          <span
+            style={{ ...badge, color: colors.accent }}
+            title="The file changed on the server. Reload discards your unsaved edits."
+          >
+            changed on server
+          </span>
         ) : null}
         {renderEditAction && doc ? renderEditAction({ prompt: buildCanvasEditPrompt(doc), document: doc }) : null}
         {!renderEditAction && onEditWithAi && doc ? (
