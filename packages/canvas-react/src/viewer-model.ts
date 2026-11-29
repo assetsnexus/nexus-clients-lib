@@ -100,18 +100,22 @@ export function buildCanvasEditPrompt(doc: LoadedCanvas): string {
   if (doc.kind === 'markdown') {
     return [
       `Help me edit the canvas "${doc.name}" (markdown).`,
-      'Use anx.storage.file.read-text to read it and anx.storage.file.apply-edits to apply changes.',
+      `fileId: ${doc.file.fileId}.`,
+      'Read it with anx.storage.file.read-text, then apply changes with anx.storage.file.apply-edits (pass ifMatchRevision from the read).',
       'Make a minimal, targeted edit and explain what you changed.',
     ].join(' ');
   }
   const entry = doc.manifest.entry ?? 'index.html';
-  return [
-    `Help me edit the canvas "${doc.name}" (mini-app folder).`,
-    `Entry: ${entry}. Manifest commands: ${canvasPermissionRows(doc.manifest)
+  const commands =
+    canvasPermissionRows(doc.manifest)
       .filter((row) => row.key.startsWith('commands'))
       .flatMap((row) => row.values)
-      .join(', ') || 'none declared'}.`,
-    'Read files with anx.storage.file.read-text and patch them with anx.storage.file.apply-edits.',
+      .join(', ') || 'none declared';
+  return [
+    `Help me edit the canvas "${doc.name}" (mini-app folder).`,
+    `folderId: ${doc.folderId}${doc.workspaceId ? `, workspaceId: ${doc.workspaceId}` : ''}.`,
+    `Entry: ${entry}. Manifest commands: ${commands}.`,
+    'List the folder with anx.storage.bucket.list-files, read files with anx.storage.file.read-text and patch them with anx.storage.file.apply-edits.',
     'Keep the manifest permissions minimal and do not remove existing functionality.',
   ].join(' ');
 }

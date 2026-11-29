@@ -41,6 +41,8 @@ export type LoadedMarkdownCanvas = {
 export type LoadedMiniAppCanvas = {
   kind: 'mini-app';
   name: string;
+  folderId: string;
+  workspaceId?: string;
   manifest: NexusCanvasManifest;
   /** Raw file map keyed by lower-case basename. */
   fileIds: Record<string, string>;
@@ -229,6 +231,8 @@ async function loadMiniApp(
   return {
     kind: 'mini-app',
     name: ref.name ?? manifest.name,
+    folderId,
+    ...(ref.workspaceId ? { workspaceId: ref.workspaceId } : {}),
     manifest,
     html: html.content,
     css: css.content,

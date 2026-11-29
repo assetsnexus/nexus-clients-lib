@@ -36,6 +36,8 @@ const markdown: LoadedCanvas = {
 const miniApp: LoadedCanvas = {
   kind: 'mini-app',
   name: 'Board',
+  folderId: 'fold1',
+  workspaceId: 'w1',
   manifest,
   fileIds: { 'manifest.json': 'm1' },
   html: '<main></main>',
@@ -83,13 +85,16 @@ describe('buildCanvasEditPrompt', () => {
   it('names the generic file commands for markdown', () => {
     const prompt = buildCanvasEditPrompt(markdown);
     expect(prompt).toContain('notes.canvas.md');
+    expect(prompt).toContain('fileId: f1');
     expect(prompt).toContain('anx.storage.file.read-text');
     expect(prompt).toContain('anx.storage.file.apply-edits');
   });
 
-  it('includes the mini-app entry and declared commands', () => {
+  it('includes the mini-app entry, ids and declared commands', () => {
     const prompt = buildCanvasEditPrompt(miniApp);
     expect(prompt).toContain('index.html');
+    expect(prompt).toContain('folderId: fold1');
+    expect(prompt).toContain('workspaceId: w1');
     expect(prompt).toContain('anx.crm.lead.list');
     expect(prompt).toContain('anx.crm.lead.update');
   });
