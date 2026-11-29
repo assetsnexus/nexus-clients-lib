@@ -38,7 +38,26 @@ export type NexusChatAppProps = Record<string, unknown> & {
   }>;
   /** Page tools for the open screen; swapped with the setPageTools controller method. */
   pageTools?: import('@nexus/chat-core').PageToolSource | null;
+  /** Home dashboard layout (widget order / hidden ids). */
+  homeLayout?: import('@nexus/chat-home').HomeLayoutConfig;
+  /** Extra home widgets (e.g. a Nexus app's own tools). */
+  homeWidgets?: import('@nexus/chat-home').HomeWidgetDefinition[];
+  /** Shared durable cache for home payloads; defaults to the chat cache. */
+  homeCache?: import('@nexus/chat-home').HomeCache;
+  onHomeOpenUrl?: (url: string) => void;
+  onHomeInstallApp?: (clientId: string) => void;
+  onHomeGrant?: (gap: import('@nexus/chat-home').HomePermissionGap) => void;
 };
+
+export type ChatHomeProps = Record<string, unknown> & {
+  chat: import('@nexus/chat-core').NexusChat;
+  client: import('@nexus/chat-core').CommandClient;
+  identity: import('@nexus/chat-home').HomeIdentity;
+  cache: import('@nexus/chat-home').HomeCache;
+  layout?: import('@nexus/chat-home').HomeLayoutConfig;
+  widgets?: import('@nexus/chat-home').HomeWidgetDefinition[];
+};
+export declare const ChatHome: ComponentType<ChatHomeProps>;
 export type NexusChatWidgetMode = 'floating' | 'split';
 export type NexusChatWidgetShellProps = NexusChatAppProps & {
   title?: string;
@@ -165,7 +184,10 @@ export type ChatSlots = {
   contactRow?: ComponentType<any>;
 };
 
-export type NexusChatReactFeatures = import('@nexus/chat-core').ChatFeatures & { adminPanels?: boolean };
+export type NexusChatReactFeatures = import('@nexus/chat-core').ChatFeatures & {
+  adminPanels?: boolean;
+  homeDashboard?: boolean;
+};
 export declare const DEFAULT_REACT_FEATURES: NexusChatReactFeatures;
 export declare function mergeReactFeatures(partial?: Partial<NexusChatReactFeatures>): NexusChatReactFeatures;
 export declare function coreFeaturesFromReact(features: NexusChatReactFeatures): import('@nexus/chat-core').ChatFeatures;

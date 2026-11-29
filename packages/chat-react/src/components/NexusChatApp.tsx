@@ -6,6 +6,7 @@ import {
   findChatContact,
   isUnreachableLabel,
   parseLockedAgent,
+  MemoryChatCacheAdapter,
   type ConversationListMode,
   resolveReasoningEffortLevels,
   sessionErrorAfterFailure,
@@ -33,6 +34,14 @@ import {
 import { applyThemeToElement } from '../theme.js';
 import type { NexusChatTheme } from '../theme.js';
 import type { ChatSlots } from '../slots.js';
+import {
+  homeCacheFromAdapter,
+  type HomeCache,
+  type HomeLayoutConfig,
+  type HomePermissionGap,
+  type HomeWidgetDefinition,
+} from '@nexus/chat-home';
+import { ChatHome } from '../home/ChatHome.js';
 import {
   coreFeaturesFromReact,
   mergeReactFeatures,
@@ -148,6 +157,21 @@ export type NexusChatAppProps = {
   client?: CommandClient;
   theme?: NexusChatTheme;
   slots?: ChatSlots;
+  /**
+   * Native home dashboard layout (widget order / hidden ids). Shown when no
+   * conversation is selected. Disabled with `features.homeDashboard: false`.
+   */
+  homeLayout?: HomeLayoutConfig;
+  /** Extra home widgets (e.g. a Nexus app's own tools). */
+  homeWidgets?: HomeWidgetDefinition[];
+  /** Shared durable cache for home payloads; defaults to the chat cache. */
+  homeCache?: HomeCache;
+  /** Open a home deep link (portal/app). */
+  onHomeOpenUrl?: (url: string) => void;
+  /** Install-a-Nexus-app rail for a home permission gap. */
+  onHomeInstallApp?: (clientId: string) => void;
+  /** Grant/elevation rail for a home permission gap. */
+  onHomeGrant?: (gap: HomePermissionGap) => void;
   features?: Partial<NexusChatReactFeatures>;
   collapsed?: boolean;
   className?: string;
@@ -362,6 +386,12 @@ export function NexusChatApp({
   client: clientProp,
   theme,
   slots,
+  homeLayout,
+  homeWidgets,
+  homeCache,
+  onHomeOpenUrl,
+  onHomeInstallApp,
+  onHomeGrant,
   features: featuresProp,
   collapsed,
   className,
@@ -614,6 +644,8 @@ export function NexusChatApp({
    * `'none'` = list only.
    */
   const [sidebarTab, setSidebarTab] = useState<'none' | 'contacts' | 'rooms'>('none');
+  /** Explicit home pane (sidebar home button). Cleared when a thread opens. */
+  const [homeView, setHomeView] = useState(false);
   /** New-conversation surfaces (portal `contactPickerOpen` / `agentPickerOpen` / `createRoomOpen`). */
   const [agentPickerOpen, setAgentPickerOpen] = useState(false);
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
@@ -758,6 +790,71 @@ export function NexusChatApp({
       : null);
   const sheetContact = findChatContact(state.contacts, sheetContactId || '') || null;
   const conversationId = panel?.conversationId || state.conversationId;
+
+  /**
+   * Home dashboard. Enabled unless explicitly disabled; shown when the user asks
+   * for it (sidebar home button) or when no thread is selected. A locked column
+   * (companion) never shows it.
+   */
+  const homeEnabled = features.homeDashboard !== false && layout !== 'column';
+  const showHome = homeEnabled && !collapsed && (homeView || (!conversationId && !selectedThread));
+  const homeMemoryCacheRef = useRef<HomeCache | null>(null);
+  const effectiveHomeCache = useMemo<HomeCache>(() => {
+    if (homeCache) return homeCache;
+    if (createOptions?.cacheAdapter) return homeCacheFromAdapter(createOptions.cacheAdapter);
+    if (!homeMemoryCacheRef.current) {
+      homeMemoryCacheRef.current = homeCacheFromAdapter(new MemoryChatCacheAdapter());
+    }
+    return homeMemoryCacheRef.current;
+  }, [homeCache, createOptions?.cacheAdapter]);
+  /**
+   * Active identity for the dashboard. The identity list is ordered by the host;
+   * prefer the one that owns the open thread, else the first signed-in session.
+   * The command wrapper sets that identity before each read so the widgets see
+   * the same tenant the inbox shows.
+   */
+  const homeIdentitySession = useMemo(() => {
+    return (
+      identities.find((item) => item.key === activeInbox?.identityKey) ||
+      identities.find((item) => item.token) ||
+      null
+    );
+  }, [identities, activeInbox?.identityKey]);
+  const homeIdentity = useMemo(
+    () => {
+      const userId = homeIdentitySession?.userId || currentUserId || undefined;
+      const orgId = homeIdentitySession?.orgId || undefined;
+      return {
+        key: `${userId || 'anon'}:${orgId || 'personal'}`,
+        userId,
+        orgId,
+        locale,
+      };
+    },
+    [homeIdentitySession, currentUserId, locale],
+  );
+  const homeCommand = useMemo<CommandClient>(() => {
+    const region = client as
+      | (CommandClient & { updateAuth?: (next: { identity?: Record<string, unknown> }) => void })
+      | undefined;
+    return {
+      async send(command, payload, sendOpts) {
+        if (!region) throw new Error('The chat client is not connected');
+        if (homeIdentitySession && region.updateAuth) {
+          region.updateAuth({
+            identity: {
+              token: homeIdentitySession.token,
+              userId: homeIdentitySession.userId,
+              orgId: homeIdentitySession.orgId,
+              role: homeIdentitySession.role,
+              deviceId: homeIdentitySession.deviceId,
+            },
+          });
+        }
+        return region.send(command, payload, sendOpts);
+      },
+    } as CommandClient;
+  }, [client, homeIdentitySession]);
   // Per-conversation cost for the model row: LLM turns (already loaded on the
   // panel) + TTS/STT from the host voice ledger. No extra DB read.
   const conversationCostMinor =
@@ -1286,6 +1383,7 @@ export function NexusChatApp({
 
   const openInboxRow = useCallback(
     async (row: InboxRow) => {
+      setHomeView(false);
       if (
         lockedAgent &&
         !conversationHighlightsAgent(
@@ -2218,16 +2316,45 @@ export function NexusChatApp({
         <div className="nexus-chat__shell">
           {chrome.showSidebar && !collapsed && !listCollapsed ? (
             <aside className="nexus-chat__sidebar">
-              {chrome.showContactsTab || chrome.showRoomsTab ? (
+              {homeEnabled || chrome.showContactsTab || chrome.showRoomsTab ? (
                 <div className="nexus-chat__tabs">
+                  {homeEnabled ? (
+                    <button
+                      type="button"
+                      className={`nexus-chat__tab nexus-chat__tab--home${homeView ? ' nexus-chat__tab--active' : ''}`}
+                      aria-pressed={homeView}
+                      aria-label="Home"
+                      title="Home"
+                      onClick={() => {
+                        setHomeView(true);
+                        setSidebarTab('none');
+                      }}
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 10.5 12 3l9 7.5" />
+                        <path d="M5 9.5V21h14V9.5" />
+                      </svg>
+                    </button>
+                  ) : null}
                   {chrome.showContactsTab ? (
                     <button
                       type="button"
                       className={`nexus-chat__tab${sidebarTab === 'contacts' ? ' nexus-chat__tab--active' : ''}`}
                       aria-pressed={sidebarTab === 'contacts'}
-                      onClick={() =>
-                        setSidebarTab((tab) => (tab === 'contacts' ? 'none' : 'contacts'))
-                      }
+                      onClick={() => {
+                        setHomeView(false);
+                        setSidebarTab((tab) => (tab === 'contacts' ? 'none' : 'contacts'));
+                      }}
                     >
                       Contacts
                     </button>
@@ -2237,7 +2364,10 @@ export function NexusChatApp({
                       type="button"
                       className={`nexus-chat__tab${sidebarTab === 'rooms' ? ' nexus-chat__tab--active' : ''}`}
                       aria-pressed={sidebarTab === 'rooms'}
-                      onClick={() => setSidebarTab((tab) => (tab === 'rooms' ? 'none' : 'rooms'))}
+                      onClick={() => {
+                        setHomeView(false);
+                        setSidebarTab((tab) => (tab === 'rooms' ? 'none' : 'rooms'));
+                      }}
                     >
                       Rooms
                     </button>
@@ -2334,6 +2464,22 @@ export function NexusChatApp({
                 <span>{sessionError}</span>
               </div>
             ) : null}
+            {showHome ? (
+              <ChatHome
+                chat={chat}
+                client={homeCommand}
+                identity={homeIdentity}
+                cache={effectiveHomeCache}
+                layout={homeLayout}
+                widgets={homeWidgets}
+                locale={locale}
+                onOpenUrl={onHomeOpenUrl}
+                onInstallApp={onHomeInstallApp}
+                onGrant={onHomeGrant}
+                onError={(message) => setListError(message)}
+              />
+            ) : (
+            <>
             {presentation.mountGrants ? (
             <div data-nexus-surface="grants">
               <ScaRequiredBanner info={scaInfo} />
@@ -2541,6 +2687,8 @@ export function NexusChatApp({
                 onRegisterDraftSetter={registerDraftSetter}
               />
             ) : null}
+            </>
+            )}
           </main>
         </div>
       )}

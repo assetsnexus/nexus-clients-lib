@@ -4211,3 +4211,177 @@
   cursor: ew-resize; background: transparent;
 }
 .nexus-chat-widget-shell__split-handle:hover { background: rgba(15, 118, 110, 0.12); }
+
+/* ------------------------------------------------------------------ */
+/* Home dashboard (no conversation selected)                          */
+/* ------------------------------------------------------------------ */
+.nexus-chat-home {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: calc(var(--nx-chat-pad, 12px) * 2);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--nx-chat-gap, 10px) * 2);
+}
+.nexus-chat-home__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nx-chat-gap, 10px);
+}
+.nexus-chat-home__head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--nx-chat-text, #e8eaef);
+}
+.nexus-chat-home__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--nx-chat-gap, 10px);
+  align-items: start;
+}
+.nexus-chat-home__card {
+  border: 1px solid var(--nx-chat-border, #2a2f3d);
+  border-radius: var(--nx-chat-radius, 10px);
+  background: var(--nx-chat-surface, #1a1d27);
+  padding: var(--nx-chat-pad, 12px);
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-chat-gap, 10px);
+}
+.nexus-chat-home__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nx-chat-gap, 10px);
+  flex-wrap: wrap;
+}
+.nexus-chat-home__card-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.nexus-chat-home__variants {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.nexus-chat-home__variant {
+  border: 1px solid var(--nx-chat-border, #2a2f3d);
+  background: transparent;
+  color: var(--nx-chat-muted, #8b919e);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.nexus-chat-home__variant.is-on {
+  color: var(--nx-chat-text, #e8eaef);
+  border-color: var(--nx-chat-accent, #5b8def);
+  background: color-mix(in srgb, var(--nx-chat-accent, #5b8def) 14%, transparent);
+}
+.nexus-chat-home__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nexus-chat-home__row,
+.nexus-chat-home__app {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  padding: 6px;
+}
+.nexus-chat-home__row:hover,
+.nexus-chat-home__app:hover {
+  background: color-mix(in srgb, var(--nx-chat-accent, #5b8def) 8%, transparent);
+}
+.nexus-chat-home__row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.nexus-chat-home__row-main:disabled { cursor: default; }
+.nexus-chat-home__row-main strong,
+.nexus-chat-home__app-body strong {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nexus-chat-home__row-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--nx-chat-muted, #8b919e);
+  white-space: nowrap;
+}
+.nexus-chat-home__muted {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nx-chat-muted, #8b919e);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.nexus-chat-home__gap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--nx-chat-muted, #8b919e);
+}
+.nexus-chat-home__gap p { margin: 0; }
+.nexus-chat-home__logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex: none;
+}
+.nexus-chat-home__logo--fallback {
+  display: inline-block;
+  background: var(--nx-chat-border, #2a2f3d);
+}
+.nexus-chat-home__app-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nexus-chat-home__app-actions {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+.nexus-chat__tab--home {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px;
+}

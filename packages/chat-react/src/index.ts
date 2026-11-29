@@ -2,6 +2,8 @@ import './styles.css';
 
 export { NexusChatApp } from './components/NexusChatApp.js';
 export type { NexusChatAppProps } from './components/NexusChatApp.js';
+export { ChatHome } from './home/ChatHome.js';
+export type { ChatHomeProps } from './home/ChatHome.js';
 export { NexusChatWidgetShell } from './components/NexusChatWidgetShell.js';
 export type {
   NexusChatWidgetShellProps,

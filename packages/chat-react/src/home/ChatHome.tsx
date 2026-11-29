@@ -1,0 +1,424 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CommandClient, NexusChat } from '@nexus/chat-core';
+import {
+  homeCacheKey,
+  readCachedHomeWidget,
+  registerHomeWidgets,
+  registerNativeHomeWidgets,
+  resolveHomeLayout,
+  runHomeWidget,
+  writeCachedHomeWidget,
+  type HomeCache,
+  type HomeIdentity,
+  type HomeLayoutConfig,
+  type HomePermissionGap,
+  type HomeWidgetContext,
+  type HomeWidgetDefinition,
+  type HomeWidgetResult,
+  type HomeWidgetVariant,
+} from '@nexus/chat-home';
+import { openContactThread } from '../utils/openContactFlow.js';
+
+const DEFAULT_LABELS: Record<string, string> = {
+  'home.title': 'Home',
+  'home.refresh': 'Refresh',
+  'home.retry': 'Retry',
+  'home.loading': 'Loading…',
+  'home.empty': 'Nothing here yet.',
+  'home.install': 'Install app',
+  'home.grant': 'Grant access',
+  'home.notifications.title': 'Notifications',
+  'home.apps.title': 'Apps',
+  'home.apps.chat': 'Chat',
+  'home.apps.open': 'Open',
+  'home.work.title': 'Work',
+  'home.work.tasks': 'Tasks',
+  'home.work.notes': 'Notes',
+  'home.work.crm': 'CRM activity',
+  'home.recentFiles.title': 'Recent files',
+  'home.actions.title': 'Needs action',
+};
+
+export type ChatHomeProps = {
+  chat: NexusChat;
+  client: CommandClient;
+  identity: HomeIdentity;
+  cache: HomeCache;
+  /** User layout: widget order / hidden ids. */
+  layout?: HomeLayoutConfig;
+  /** Extra widgets (e.g. a Nexus app's own tools). */
+  widgets?: HomeWidgetDefinition[];
+  /** Register the native Nexus widgets. Default true. */
+  enableNativeWidgets?: boolean;
+  /** Bump to force a reload (push events, returning to the view). */
+  refreshToken?: number;
+  locale?: string;
+  /** Chat translator; falls back to English labels. */
+  t?: (key: string, vars?: Record<string, unknown>) => string;
+  /** Open an item's deep link (portal / app). */
+  onOpenUrl?: (url: string) => void;
+  /** Existing install rail: open the portal app install page. */
+  onInstallApp?: (clientId: string) => void;
+  /** Existing grant rail: open the elevation / permissions prompt. */
+  onGrant?: (gap: HomePermissionGap) => void;
+  onError?: (message: string) => void;
+};
+
+type WidgetState = {
+  variant?: string;
+  result: HomeWidgetResult | null;
+  loading: boolean;
+};
+
+function relativeTime(iso: string | undefined, locale?: string): string | undefined {
+  if (!iso) return undefined;
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return undefined;
+  const delta = at - Date.now();
+  const abs = Math.abs(delta);
+  const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+    ['year', 365 * 24 * 3600e3],
+    ['month', 30 * 24 * 3600e3],
+    ['day', 24 * 3600e3],
+    ['hour', 3600e3],
+    ['minute', 60e3],
+  ];
+  for (const [unit, ms] of units) {
+    if (abs >= ms) {
+      try {
+        return new Intl.RelativeTimeFormat(locale || undefined, { numeric: 'auto' }).format(
+          Math.round(delta / ms),
+          unit,
+        );
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
+function asItems(data: unknown): Record<string, unknown>[] {
+  return Array.isArray(data)
+    ? (data.filter((row) => row && typeof row === 'object') as Record<string, unknown>[])
+    : [];
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+export function ChatHome({
+  chat,
+  client,
+  identity,
+  cache,
+  layout,
+  widgets,
+  enableNativeWidgets = true,
+  refreshToken = 0,
+  locale,
+  t,
+  onOpenUrl,
+  onInstallApp,
+  onGrant,
+  onError,
+}: ChatHomeProps) {
+  const label = useCallback(
+    (key: string) => (t ? t(key) : DEFAULT_LABELS[key] ?? key),
+    [t],
+  );
+
+  const [states, setStates] = useState<Record<string, WidgetState>>({});
+  const [defs, setDefs] = useState<HomeWidgetDefinition[]>([]);
+  const runIdRef = useRef(0);
+  const layoutKey = JSON.stringify(layout ?? {});
+
+  useEffect(() => {
+    if (enableNativeWidgets) registerNativeHomeWidgets();
+    if (widgets?.length) registerHomeWidgets(widgets);
+    setDefs(resolveHomeLayout(layout));
+    // `layoutKey` serializes the user layout; `widgets` identity changes when a
+    // host registers a new set.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutKey, widgets, enableNativeWidgets]);
+
+  const ctx = useMemo<HomeWidgetContext>(
+    () => ({
+      command: { send: (command, payload) => client.send(command, payload) },
+      cache,
+      identity,
+      locale,
+      t: label,
+      openConversation: (agentId) => void openContactThread(chat, agentId),
+      openUrl: onOpenUrl,
+      now: () => Date.now(),
+    }),
+    [client, cache, identity, locale, label, chat, onOpenUrl],
+  );
+
+  const loadOne = useCallback(
+    async (def: HomeWidgetDefinition, variant: string | undefined) => {
+      const runId = runIdRef.current;
+      setStates((prev) => ({
+        ...prev,
+        [def.id]: { variant, result: prev[def.id]?.result ?? null, loading: true },
+      }));
+      const key = homeCacheKey(def.id, identity.key, variant);
+      const cached = await readCachedHomeWidget(cache, key);
+      if (runId !== runIdRef.current) return;
+      if (cached) {
+        setStates((prev) => ({ ...prev, [def.id]: { variant, result: cached, loading: true } }));
+      }
+      const fresh = await runHomeWidget(def, ctx, { variant });
+      if (runId !== runIdRef.current) return;
+      await writeCachedHomeWidget(cache, key, fresh);
+      setStates((prev) => ({ ...prev, [def.id]: { variant, result: fresh, loading: false } }));
+    },
+    [cache, ctx, identity.key],
+  );
+
+  const loadAll = useCallback(() => {
+    runIdRef.current += 1;
+    for (const def of defs) {
+      const variant = def.defaultVariant || def.variants?.[0]?.id;
+      void loadOne(def, variant).catch((error: unknown) => {
+        onError?.(error instanceof Error ? error.message : String(error));
+      });
+    }
+  }, [defs, loadOne, onError]);
+
+  useEffect(() => {
+    loadAll();
+    return () => {
+      runIdRef.current += 1;
+    };
+  }, [loadAll, refreshToken]);
+
+  const switchVariant = useCallback(
+    (def: HomeWidgetDefinition, variant: HomeWidgetVariant) => {
+      runIdRef.current += 1;
+      void loadOne(def, variant.id).catch((error: unknown) =>
+        onError?.(error instanceof Error ? error.message : String(error)),
+      );
+    },
+    [loadOne, onError],
+  );
+
+  const openAgent = useCallback(
+    (agentId: string) => {
+      void openContactThread(chat, agentId).catch((error: unknown) =>
+        onError?.(error instanceof Error ? error.message : String(error)),
+      );
+    },
+    [chat, onError],
+  );
+
+  if (!defs.length) return null;
+
+  return (
+    <div className="nexus-chat-home">
+      <div className="nexus-chat-home__head">
+        <h2>{label('home.title')}</h2>
+        <button type="button" className="nexus-chat__btn" onClick={loadAll}>
+          {label('home.refresh')}
+        </button>
+      </div>
+      <div className="nexus-chat-home__grid">
+        {defs.map((def) => {
+          const state = states[def.id];
+          const activeVariant =
+            state?.variant || def.defaultVariant || def.variants?.[0]?.id;
+          return (
+            <section className="nexus-chat-home__card" key={def.id} aria-label={label(def.titleKey)}>
+              <header className="nexus-chat-home__card-head">
+                <h3>{label(def.titleKey)}</h3>
+                {def.variants?.length ? (
+                  <div className="nexus-chat-home__variants" role="tablist">
+                    {def.variants.map((variant) => (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={variant.id === activeVariant}
+                        className={`nexus-chat-home__variant${
+                          variant.id === activeVariant ? ' is-on' : ''
+                        }`}
+                        onClick={() => switchVariant(def, variant)}
+                      >
+                        {label(variant.titleKey)}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </header>
+              <HomeCardBody
+                widgetId={def.id}
+                state={state}
+                label={label}
+                locale={locale}
+                openAgent={openAgent}
+                onOpenUrl={onOpenUrl}
+                onInstallApp={onInstallApp}
+                onGrant={onGrant}
+                onRetry={() => void loadOne(def, activeVariant)}
+              />
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function HomeCardBody({
+  widgetId,
+  state,
+  label,
+  locale,
+  openAgent,
+  onOpenUrl,
+  onInstallApp,
+  onGrant,
+  onRetry,
+}: {
+  widgetId: string;
+  state: WidgetState | undefined;
+  label: (key: string) => string;
+  locale?: string;
+  openAgent: (agentId: string) => void;
+  onOpenUrl?: (url: string) => void;
+  onInstallApp?: (clientId: string) => void;
+  onGrant?: (gap: HomePermissionGap) => void;
+  onRetry: () => void;
+}) {
+  if (!state?.result) {
+    return <p className="nexus-chat-home__muted">{label('home.loading')}</p>;
+  }
+  const { result } = state;
+  if (result.status === 'permission' && result.gap) {
+    const gap = result.gap;
+    return (
+      <div className="nexus-chat-home__gap">
+        <p>{gap.message}</p>
+        {gap.kind === 'install_app' ? (
+          <button
+            type="button"
+            className="nexus-chat__btn"
+            onClick={() => onInstallApp?.(gap.clientId)}
+            disabled={!onInstallApp}
+          >
+            {label('home.install')}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="nexus-chat__btn"
+            onClick={() => onGrant?.(gap)}
+            disabled={!onGrant}
+          >
+            {label('home.grant')}
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (result.status === 'error') {
+    return (
+      <div className="nexus-chat-home__gap">
+        <p>{result.error?.message || label('home.empty')}</p>
+        <button type="button" className="nexus-chat__btn" onClick={onRetry}>
+          {label('home.retry')}
+        </button>
+      </div>
+    );
+  }
+  if (result.status === 'empty') {
+    return <p className="nexus-chat-home__muted">{label('home.empty')}</p>;
+  }
+
+  const items = asItems(result.data);
+
+  if (widgetId === 'apps') {
+    return (
+      <ul className="nexus-chat-home__list">
+        {items.map((item, index) => {
+          const clientId = text(item.clientId) || String(index);
+          const agents = Array.isArray(item.agents)
+            ? (item.agents as Record<string, unknown>[])
+            : [];
+          const firstAgentId = agents.length ? text(agents[0].id) : undefined;
+          const homepage = text(item.homepageUrl);
+          return (
+            <li key={clientId} className="nexus-chat-home__app">
+              {text(item.logoUrl) ? (
+                <img className="nexus-chat-home__logo" src={String(item.logoUrl)} alt="" />
+              ) : (
+                <span className="nexus-chat-home__logo nexus-chat-home__logo--fallback" />
+              )}
+              <div className="nexus-chat-home__app-body">
+                <strong>{text(item.name)}</strong>
+                {text(item.tagline) ? (
+                  <span className="nexus-chat-home__muted">{String(item.tagline)}</span>
+                ) : null}
+              </div>
+              <div className="nexus-chat-home__app-actions">
+                {firstAgentId ? (
+                  <button
+                    type="button"
+                    className="nexus-chat__btn"
+                    onClick={() => openAgent(firstAgentId)}
+                  >
+                    {label('home.apps.chat')}
+                  </button>
+                ) : null}
+                {homepage ? (
+                  <button
+                    type="button"
+                    className="nexus-chat__btn"
+                    onClick={() => onOpenUrl?.(homepage)}
+                    disabled={!onOpenUrl}
+                  >
+                    {label('home.apps.open')}
+                  </button>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  return (
+    <ul className="nexus-chat-home__list">
+      {items.map((item, index) => {
+        const id = text(item.id) || text(item.clientId) || String(index);
+        const title = text(item.title) || text(item.name) || text(item.leadTitle) || id;
+        const subtitle = text(item.subtitle) || text(item.body) || text(item.tagline);
+        const when = relativeTime(
+          text(item.updatedAt) || text(item.createdAt) || text(item.dueAt),
+          locale,
+        );
+        const deepLink = text(item.deepLink) || text(item.openPath);
+        return (
+          <li key={id} className="nexus-chat-home__row">
+            <button
+              type="button"
+              className="nexus-chat-home__row-main"
+              onClick={() => deepLink && onOpenUrl?.(deepLink)}
+              disabled={!deepLink || !onOpenUrl}
+            >
+              <strong>{title}</strong>
+              {subtitle ? <span className="nexus-chat-home__muted">{subtitle}</span> : null}
+            </button>
+            <div className="nexus-chat-home__row-meta">
+              {text(item.status) ? <span>{String(item.status)}</span> : null}
+              {when ? <span>{when}</span> : null}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
