@@ -1,6 +1,6 @@
 {
   "name": "@nexus/theme",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Canonical Nexus light/dark theme tokens shared by the SDK and clients (desktop, Nexus app, portal)",
   "license": "UNLICENSED",
   "publishConfig": {

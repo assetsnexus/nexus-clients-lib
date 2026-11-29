@@ -1,6 +1,6 @@
 {
   "name": "@nexus/chat-home",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Framework-free Nexus chat home dashboard: widget registry, loaders, permission gaps and cache helpers",
   "license": "UNLICENSED",
   "publishConfig": {

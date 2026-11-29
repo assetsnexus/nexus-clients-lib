@@ -1,6 +1,6 @@
 {
   "name": "@nexus/chat-core",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "Headless Nexus chat client (framework-free)",
   "license": "UNLICENSED",
   "publishConfig": {

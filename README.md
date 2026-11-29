@@ -75,16 +75,16 @@ Local portal development keeps `file:../anx-npm-modules/packages/...` — no Git
 
 ## Install from GitHub (external apps)
 
-The public mirror is `github.com/assetsnexus/nexus-clients-lib`. Release tags such as `sdk-v0.5.19` cover `@nexus/commands-client`, `@nexus/webhooks`, and `@nexus/privacy` together. `dist/` is not in git. Each of those packages runs `prepare` on install (`scripts/git-prepare.mjs`), which builds one package at a time so privacy can typecheck against the webhooks declarations. Its `tsconfig` does not depend on the monorepo root.
+The public mirror is `github.com/assetsnexus/nexus-clients-lib`. Release tags such as `sdk-v0.5.22` cover `@nexus/commands-client`, `@nexus/webhooks`, and `@nexus/privacy` together. `dist/` is not in git. Each of those packages runs `prepare` on install (`scripts/git-prepare.mjs`), which builds one package at a time so privacy can typecheck against the webhooks declarations. Its `tsconfig` does not depend on the monorepo root.
 
 pnpm 10:
 
 ```json
 {
   "dependencies": {
-    "@nexus/commands-client": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.19&path:/packages/commands-client",
-    "@nexus/webhooks": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.19&path:/packages/webhooks",
-    "@nexus/privacy": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.19&path:/packages/privacy"
+    "@nexus/commands-client": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.22&path:/packages/commands-client",
+    "@nexus/webhooks": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.22&path:/packages/webhooks",
+    "@nexus/privacy": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.22&path:/packages/privacy"
   },
   "pnpm": {
     "onlyBuiltDependencies": ["@nexus/commands-client", "@nexus/webhooks", "@nexus/privacy"]
@@ -99,9 +99,9 @@ Chat UI packages ship from the same tag (they build via their own `prepare` scri
 ```json
 {
   "dependencies": {
-    "@nexus/chat-core": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.19&path:/packages/chat-core",
-    "@nexus/chat-react": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.19&path:/packages/chat-react",
-    "@nexus/page-agent": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.19&path:/packages/page-agent"
+    "@nexus/chat-core": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.22&path:/packages/chat-core",
+    "@nexus/chat-react": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.22&path:/packages/chat-react",
+    "@nexus/page-agent": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.22&path:/packages/page-agent"
   },
   "pnpm": {
     "onlyBuiltDependencies": ["@nexus/chat-core", "@nexus/chat-react", "@nexus/page-agent"]
@@ -119,6 +119,30 @@ The same tag also ships `@nexus/chat-vue2`, `@nexus/chat-vue3`,
 `@nexus/meetings-core` (+ `meetings-react` / `meetings-vue2` / `meetings-vue3`),
 `@nexus/voice-capture`, `@nexus/storage-browser`, and `@nexus/wake-word` — add any you
 depend on to `onlyBuiltDependencies` the same way.
+
+### Canvases (`sdk-v0.5.22`)
+
+`@nexus/canvas` is the framework-free canvas core (paths, manifest, sandbox,
+storage commands, document loader, live-reload watcher, portable opener) and
+`@nexus/canvas-react` is the React viewer. A canvas is either a markdown file or a
+folder with `manifest.json` + an entry file, stored in a normal storage bucket.
+
+```json
+{
+  "dependencies": {
+    "@nexus/canvas": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.22&path:/packages/canvas",
+    "@nexus/canvas-react": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.22&path:/packages/canvas-react"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["@nexus/canvas", "@nexus/canvas-react"]
+  }
+}
+```
+
+`@nexus/canvas-react` has `@nexus/canvas`, `react`, and `react-dom` as peers. The
+canvas commands are the generic storage commands (`anx.storage.file.read-text`,
+`apply-edits`, `create-text`, `stream-token`), so the same rail works for any
+file-backed surface, not only canvases.
 
 ### Cross-app app-kit helpers (`sdk-v0.5.19`)
 
