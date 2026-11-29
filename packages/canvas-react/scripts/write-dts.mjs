@@ -11,6 +11,7 @@ writeFileSync(
 import type {
   CanvasCommandClient,
   CanvasDocumentRef,
+  CanvasWatchTransport,
   LoadedCanvas,
   NexusCanvasManifest,
 } from '@nexus/canvas';
@@ -25,6 +26,7 @@ export type CanvasViewerProps = {
   onClose?: () => void;
   onError?: (error: Error) => void;
   onReady?: (api: CanvasViewerApi | null) => void;
+  watchTransport?: CanvasWatchTransport;
   compact?: boolean;
   className?: string;
   style?: CSSProperties;

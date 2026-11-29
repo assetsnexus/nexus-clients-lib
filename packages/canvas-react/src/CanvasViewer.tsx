@@ -12,10 +12,12 @@ import {
   canvasLabel,
   CanvasErrorCollector,
   createCanvasHostBridge,
+  createCanvasStreamTransport,
   createCanvasWatcher,
   loadCanvasDocument,
   type CanvasCommandClient,
   type CanvasDocumentRef,
+  type CanvasWatchTransport,
   type LoadedCanvas,
 } from '@nexus/canvas';
 import {
@@ -69,6 +71,8 @@ export type CanvasViewerProps = {
   onError?: (error: Error) => void;
   /** Exposes the live draft/save API for a host surface binding. */
   onReady?: (api: CanvasViewerApi | null) => void;
+  /** Override the push transport (defaults to the canvas stream rail). */
+  watchTransport?: CanvasWatchTransport;
   compact?: boolean;
   className?: string;
   style?: CSSProperties;
@@ -126,6 +130,7 @@ export function CanvasViewer({
   onClose,
   onError,
   onReady,
+  watchTransport,
   compact = false,
   className,
   style,
@@ -189,6 +194,8 @@ export function CanvasViewer({
         fileId: target.fileId,
         intervalMs: 3000,
         initial: { revisionNo: target.revisionNo ?? 0, sha256: target.sha256 },
+        transport:
+          watchTransport ?? createCanvasStreamTransport(command, { fileId: target.fileId }),
       },
       () => {
         if ((draftRef.current?.dirty.length ?? 0) > 0) setUpstreamChanged(true);
@@ -197,7 +204,7 @@ export function CanvasViewer({
     );
     watcher.start();
     return () => watcher.stop();
-  }, [doc, command, reload]);
+  }, [doc, command, reload, watchTransport]);
 
   // One window listener; forwards to whichever bridge is current.
   useEffect(() => {

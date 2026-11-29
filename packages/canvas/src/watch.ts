@@ -95,6 +95,12 @@ export function createCanvasWatcher(
             last = snapshot;
             onChanged(snapshot);
           },
+          onError: () => {
+            // Push failed (mint/connect): fall back to polling while open.
+            if (!running || timer) return;
+            void poll();
+            timer = setInterval(() => void poll(), intervalMs);
+          },
         });
         return;
       }

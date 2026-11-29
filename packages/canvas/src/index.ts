@@ -7,3 +7,4 @@ export * from './api.js';
 export * from './document.js';
 export * from './open.js';
 export * from './watch.js';
+export * from './stream.js';

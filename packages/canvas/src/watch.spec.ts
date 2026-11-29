@@ -63,6 +63,28 @@ describe('createCanvasWatcher', () => {
     watcher.stop();
   });
 
+  it('falls back to polling when the push transport errors', async () => {
+    vi.useFakeTimers();
+    const c = client([1, 2]);
+    const watcher = createCanvasWatcher(
+      c,
+      {
+        fileId: 'f1',
+        intervalMs: 1000,
+        initial: { revisionNo: 1 },
+        transport: ({ onError }) => {
+          onError?.(new Error('mint failed'));
+          return () => undefined;
+        },
+      },
+      () => undefined,
+    );
+    watcher.start();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(c.calls).toContain('anx.storage.file.read-text');
+    watcher.stop();
+  });
+
   it('uses a push transport instead of polling when supplied', () => {
     const c = client([1]);
     const changed: number[] = [];
