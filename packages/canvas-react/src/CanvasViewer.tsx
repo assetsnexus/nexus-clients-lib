@@ -11,6 +11,7 @@ import {
   buildCanvasSrcdoc,
   canvasLabel,
   CanvasErrorCollector,
+  type CanvasErrorEntry,
   createCanvasHostBridge,
   createCanvasStreamTransport,
   createCanvasWatcher,
@@ -48,6 +49,8 @@ export type CanvasViewerApi = {
   reload: () => Promise<void>;
   isDirty: () => boolean;
   errorsText: () => string;
+  /** Structured canvas errors (runtime, command, HTTP, manifest). */
+  errorsList: () => readonly CanvasErrorEntry[];
   /** Current live text for a file id (markdown when omitted). */
   readText: (fileId?: string) => string | null;
 };
@@ -310,6 +313,7 @@ export function CanvasViewer({
       reload,
       isDirty: () => (draftRef.current?.dirty.length ?? 0) > 0,
       errorsText: () => errorsRef.current.toText(),
+      errorsList: () => errorsRef.current.list(),
       readText: (fileId?: string) => {
         const current = draftRef.current;
         if (!current) return null;

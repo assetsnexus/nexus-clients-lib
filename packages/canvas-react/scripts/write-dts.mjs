@@ -11,6 +11,7 @@ writeFileSync(
 import type {
   CanvasCommandClient,
   CanvasDocumentRef,
+  CanvasErrorEntry,
   CanvasWatchTransport,
   LoadedCanvas,
   NexusCanvasManifest,
@@ -41,6 +42,7 @@ export type CanvasViewerApi = {
   reload: () => Promise<void>;
   isDirty: () => boolean;
   errorsText: () => string;
+  errorsList: () => readonly CanvasErrorEntry[];
   readText: (fileId?: string) => string | null;
 };
 export declare function CanvasViewer(props: CanvasViewerProps): JSX.Element;

@@ -114,7 +114,7 @@ export type CanvasDraftApplyResult =
   | { ok: true; slot: string; changed: boolean }
   | { ok: false; error: string };
 
-/** Apply one page-tool call to the draft (never persists). */
+/** Apply one page tool edit to the draft (never persists). */
 export function applyDraftEdit(
   draft: CanvasDraft,
   args: Record<string, unknown>,
@@ -122,18 +122,23 @@ export function applyDraftEdit(
   const fileId = typeof args.fileId === 'string' ? args.fileId : undefined;
   const slot = draftSlotForFile(draft, fileId);
   if (!slot) return { draft, result: { ok: false, error: `unknown file: ${fileId ?? '(none)'}` } };
-  const rawEdits = Array.isArray(args.edits) ? args.edits : [];
-  const edits: CanvasEdit[] = [];
-  for (const raw of rawEdits) {
-    const rec = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-    if (typeof rec.content !== 'string') {
-      return { draft, result: { ok: false, error: 'each edit needs string content' } };
-    }
-    edits.push({ start: Number(rec.start), end: Number(rec.end), content: rec.content });
-  }
-  if (!edits.length) return { draft, result: { ok: false, error: 'edits[] is required' } };
   const file = draft.files[slot];
   if (!file) return { draft, result: { ok: false, error: `no draft for ${slot}` } };
+  const edits: CanvasEdit[] = [];
+  if (typeof args.content === 'string') {
+    // Full-file write: replace the whole live text in one edit.
+    edits.push({ start: 0, end: file.text.length, content: args.content });
+  } else {
+    const rawEdits = Array.isArray(args.edits) ? args.edits : [];
+    for (const raw of rawEdits) {
+      const rec = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+      if (typeof rec.content !== 'string') {
+        return { draft, result: { ok: false, error: 'each edit needs string content' } };
+      }
+      edits.push({ start: Number(rec.start), end: Number(rec.end), content: rec.content });
+    }
+    if (!edits.length) return { draft, result: { ok: false, error: 'edits[] or content is required' } };
+  }
   const applied = applyEditsToText(file.text, edits);
   if (!applied.ok) return { draft, result: applied };
   const changed = applied.text !== file.text;

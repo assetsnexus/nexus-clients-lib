@@ -89,6 +89,15 @@ describe('surface page tools', () => {
     expect(await source.execute('anx.crm.lead.update', {})).toMatchObject({ ok: false });
   });
 
+  it('passes read-tool result data back to the agent', async () => {
+    const apply = vi.fn().mockResolvedValue({ count: 2, errors: [{ message: 'boom' }] });
+    registerSurfaceBinding(binding({ apply }));
+    const source = buildSurfacePageTools();
+    const result: any = await source.execute('anx.storage.file.apply-edits', {});
+    expect(result).toMatchObject({ ok: true, live: true, persisted: false });
+    expect(result.data).toEqual({ count: 2, errors: [{ message: 'boom' }] });
+  });
+
   it('lists open surfaces', async () => {
     registerSurfaceBinding(binding());
     const source = buildSurfacePageTools();

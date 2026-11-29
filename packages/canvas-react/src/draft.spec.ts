@@ -102,6 +102,20 @@ describe('applyDraftEdit', () => {
       ok: false,
     });
   });
+
+  it('replaces the whole file when content is supplied', () => {
+    const draft = createCanvasDraft(markdown);
+    const { draft: next, result } = applyDraftEdit(draft, { content: 'brand new' });
+    expect(result).toEqual({ ok: true, slot: 'markdown', changed: true });
+    expect(next.files.markdown.text).toBe('brand new');
+    expect(next.dirty).toEqual(['markdown']);
+  });
+
+  it('reports no change when content matches the live text', () => {
+    const draft = createCanvasDraft(markdown);
+    const { result } = applyDraftEdit(draft, { content: 'hello world' });
+    expect(result).toEqual({ ok: true, slot: 'markdown', changed: false });
+  });
 });
 
 describe('save helpers', () => {
