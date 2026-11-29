@@ -141,6 +141,66 @@ describe('multi-identity applets', () => {
   });
 });
 
+describe('recent files canvas bundling', () => {
+  const routes: Routes = {
+    'anx.file.list': () =>
+      ok({
+        items: [
+          {
+            _id: 'f-index',
+            originalName: 'index.html',
+            workspaceId: 'w1',
+            folderId: 'folder-canvas',
+            createdAt: '2026-01-03T00:00:00.000Z',
+          },
+          {
+            _id: 'f-manifest',
+            originalName: 'manifest.json',
+            workspaceId: 'w1',
+            folderId: 'folder-canvas',
+            createdAt: '2026-01-02T00:00:00.000Z',
+          },
+          {
+            _id: 'f-notes',
+            originalName: 'notes.md',
+            workspaceId: 'w1',
+            createdAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      }),
+    'anx.workspace.list.all': () =>
+      ok({ workspaces: [{ id: 'w1', name: 'Engineering' }] }),
+    'anx.data-room.list': () => ok({ dataRooms: [] }),
+    'anx.storage.workspace.folder.list': () =>
+      ok({
+        items: [
+          { _id: 'folder-canvas', name: 'dashboard.canvas.md' },
+          { _id: 'folder-plain', name: 'documents' },
+        ],
+      }),
+    'anx.file.display-url': () => ok({ url: 'https://files.example/notes.md' }),
+  };
+
+  it('collapses a mini-app canvas folder into one row', async () => {
+    const out = await runHomeWidget(recentFilesWidget, ctx(routes));
+    expect(out.status).toBe('ok');
+    expect(out.data).toHaveLength(2);
+    const canvas = out.data?.find((row) => row.kind === 'canvas');
+    expect(canvas).toMatchObject({
+      id: 'folder-canvas',
+      folderId: 'folder-canvas',
+      name: 'dashboard.canvas.md',
+      kind: 'canvas',
+      workspaceId: 'w1',
+    });
+    expect(canvas?.url).toBeUndefined();
+    expect(canvas?.openPath).toBe('bfstorage://w1/folder-canvas');
+    const plain = out.data?.find((row) => row.kind === 'file');
+    expect(plain).toMatchObject({ id: 'f-notes', name: 'notes.md' });
+    expect(plain?.url).toBe('https://files.example/notes.md');
+  });
+});
+
 describe('workspaces applet', () => {
   const routes: Routes = {
     'anx.workspace.list.all': () =>

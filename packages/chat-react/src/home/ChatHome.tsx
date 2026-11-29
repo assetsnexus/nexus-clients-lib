@@ -1091,8 +1091,9 @@ function HomeCardBody({
               // Canvas documents open in the canvas viewer when the host wires it;
               // every other file opens in the file viewer / explorer.
               if (text(item.kind) === 'canvas' && onOpenCanvas) {
+                const folderId = text(item.folderId);
                 onOpenCanvas({
-                  fileId: text(item.fileId) || id,
+                  ...(folderId ? { folderId } : { fileId: text(item.fileId) || id }),
                   workspaceId: text(item.workspaceId),
                   name: text(item.name) || title,
                   mimeType: text(item.contentType),

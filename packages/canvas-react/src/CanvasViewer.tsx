@@ -13,11 +13,13 @@ import {
   CanvasErrorCollector,
   type CanvasErrorEntry,
   createCanvasHostBridge,
+  createCanvasPresence,
   createCanvasStreamTransport,
   createCanvasWatcher,
   loadCanvasDocument,
   type CanvasCommandClient,
   type CanvasDocumentRef,
+  type CanvasPresencePeer,
   type CanvasWatchTransport,
   type LoadedCanvas,
 } from '@nexus/canvas';
@@ -148,6 +150,7 @@ export function CanvasViewer({
   const [showPermissions, setShowPermissions] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [upstreamChanged, setUpstreamChanged] = useState(false);
+  const [peers, setPeers] = useState<readonly CanvasPresencePeer[]>([]);
   const [, bumpErrors] = useState(0);
 
   const errorsRef = useRef(new CanvasErrorCollector());
@@ -208,6 +211,30 @@ export function CanvasViewer({
     watcher.start();
     return () => watcher.stop();
   }, [doc, command, reload, watchTransport]);
+
+  // Phase 6: collaboration presence. Subscribe while the canvas is open so the
+  // chip shows who else is editing; the region service keeps peers in Redis.
+  useEffect(() => {
+    if (!doc) return;
+    const target =
+      doc.kind === 'markdown'
+        ? doc.file.fileId
+        : (() => {
+            const entry = (doc.manifest.entry ?? 'index.html').toLowerCase();
+            const meta = doc.files.find((file) => file.name.toLowerCase() === entry) ?? doc.files[0];
+            return meta?.fileId;
+          })();
+    if (!target) return;
+    const presence = createCanvasPresence(command, {
+      fileId: target,
+      onPeers: (list) => setPeers(list),
+    });
+    presence.start();
+    return () => {
+      presence.stop();
+      setPeers([]);
+    };
+  }, [doc, command]);
 
   // One window listener; forwards to whichever bridge is current.
   useEffect(() => {
@@ -377,6 +404,16 @@ export function CanvasViewer({
         </strong>
         {doc ? <span style={badge}>{canvasKindLabel(doc)}</span> : null}
         {doc ? <span style={muted}>rev {canvasRevision(doc)}</span> : null}
+        {peers.length > 1 ? (
+          <span
+            style={{ ...badge, color: colors.accent }}
+            title={peers
+              .map((peer) => peer.displayName || peer.userId)
+              .join(', ')}
+          >
+            {peers.length} editing
+          </span>
+        ) : null}
         <span style={{ flex: 1 }} />
         {doc && doc.kind === 'mini-app' && permissions.length ? (
           <button type="button" style={btn} onClick={() => setShowPermissions((v) => !v)}>
