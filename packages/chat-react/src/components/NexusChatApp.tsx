@@ -30,6 +30,8 @@ import {
   filterSttModelsForPicker,
   listAudioModels,
   modelSupportsSttStream,
+  registerChatPromptForwarder,
+  chatPromptToPrefillMessage,
 } from '@nexus/chat-core';
 import { applyThemeToElement } from '../theme.js';
 import type { NexusChatTheme } from '../theme.js';
@@ -53,7 +55,12 @@ import { useOutgoingQueue } from '../hooks/useOutgoingQueue.js';
 import { useVoiceActivity } from '../hooks/useVoiceActivity.js';
 import { voiceActivityStore } from '@nexus/chat-core';
 import { applyPrefillComposer } from '../bridge/applyPrefillComposer.js';
-import { createHostBridge, type HostBridge, type SdkToHostMessage } from '../bridge/host-bridge.js';
+import {
+  createHostBridge,
+  type HostBridge,
+  type HostPrefillComposerMessage,
+  type SdkToHostMessage,
+} from '../bridge/host-bridge.js';
 import {
   applyClientToolsProps,
   applyPageToolsProp,
@@ -784,6 +791,20 @@ export function NexusChatApp({
     }
     pendingDraftRef.current = appendComposerDraft(pendingDraftRef.current, text);
   }, []);
+
+  // Framework-free prompt-forward rail: canvases / OAuth apps hand a prompt in,
+  // chat opens the target thread and pre-inserts it (never auto-sends).
+  useEffect(() => {
+    return registerChatPromptForwarder((request) => {
+      const message = chatPromptToPrefillMessage(request) as HostPrefillComposerMessage;
+      applyPrefillComposer({
+        chat,
+        message,
+        ensureChatRoute: () => setRoute('chat'),
+        applyDraft: applyComposerDraft,
+      });
+    });
+  }, [applyComposerDraft, chat]);
 
   const activeContactId = panel?.contactId || state.selectedAgentId;
   const visibleInbox = useMemo(() => {

@@ -21,6 +21,7 @@ export type CanvasViewerProps = {
   theme?: 'dark' | 'light';
   renderMarkdown?: (markdown: string) => ReactNode;
   onEditWithAi?: (prompt: string, document: LoadedCanvas) => void;
+  renderEditAction?: (context: { prompt: string; document: LoadedCanvas }) => ReactNode;
   onClose?: () => void;
   onError?: (error: Error) => void;
   compact?: boolean;

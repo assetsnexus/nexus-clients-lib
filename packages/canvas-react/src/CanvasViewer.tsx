@@ -36,6 +36,11 @@ export type CanvasViewerProps = {
   renderMarkdown?: (markdown: string) => ReactNode;
   /** Prefills the chat composer; never auto-sends. */
   onEditWithAi?: (prompt: string, document: LoadedCanvas) => void;
+  /**
+   * Render a host-supplied edit action (e.g. a split button with an agent
+   * picker) instead of the built-in "Edit with AI" button.
+   */
+  renderEditAction?: (context: { prompt: string; document: LoadedCanvas }) => ReactNode;
   onClose?: () => void;
   onError?: (error: Error) => void;
   compact?: boolean;
@@ -91,6 +96,7 @@ export function CanvasViewer({
   theme = 'dark',
   renderMarkdown,
   onEditWithAi,
+  renderEditAction,
   onClose,
   onError,
   compact = false,
@@ -237,7 +243,8 @@ export function CanvasViewer({
         >
           {canvasErrorSummary(errorCount)}
         </button>
-        {onEditWithAi && doc ? (
+        {renderEditAction && doc ? renderEditAction({ prompt: buildCanvasEditPrompt(doc), document: doc }) : null}
+        {!renderEditAction && onEditWithAi && doc ? (
           <button type="button" style={btn} onClick={() => onEditWithAi(buildCanvasEditPrompt(doc), doc)}>
             Edit with AI
           </button>

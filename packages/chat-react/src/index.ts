@@ -4,6 +4,20 @@ export { NexusChatApp } from './components/NexusChatApp.js';
 export type { NexusChatAppProps } from './components/NexusChatApp.js';
 export { ChatHome } from './home/ChatHome.js';
 export type { ChatHomeProps } from './home/ChatHome.js';
+export { PromptForwardButton } from './components/PromptForwardButton.js';
+export type { PromptForwardButtonProps } from './components/PromptForwardButton.js';
+export {
+  PromptForwardDialog,
+  LATEST_TARGET,
+  type PromptForwardTarget,
+} from './components/PromptForwardDialog.js';
+export {
+  forwardChatPrompt,
+  registerChatPromptForwarder,
+  hasChatPromptForwarder,
+  type ChatPromptRequest,
+  type ChatPromptTarget,
+} from '@nexus/chat-core';
 export { NexusChatWidgetShell } from './components/NexusChatWidgetShell.js';
 export type {
   NexusChatWidgetShellProps,

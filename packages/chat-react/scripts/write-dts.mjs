@@ -108,6 +108,42 @@ export type ChatHomeProps = Record<string, unknown> & {
   onActionPerformed?: (widgetId: string, actionId: string) => void;
 };
 export declare const ChatHome: ComponentType<ChatHomeProps>;
+
+export type PromptForwardTarget = {
+  id?: string;
+  label: string;
+  kind: 'latest' | 'conversation' | 'agent';
+  subtitle?: string;
+  avatarUrl?: string;
+};
+export declare const LATEST_TARGET: PromptForwardTarget;
+export declare function PromptForwardDialog(props: {
+  prompt: string;
+  targets: PromptForwardTarget[];
+  onSelect: (target: PromptForwardTarget) => void;
+  onClose: () => void;
+}): JSX.Element;
+export type PromptForwardButtonProps = {
+  prompt: string;
+  preferredAgentId?: string;
+  preferredAgentLabel?: string;
+  targets?: PromptForwardTarget[];
+  label?: string;
+  source?: string;
+  disabled?: boolean;
+  onForwarded?: (target: PromptForwardTarget) => void;
+  className?: string;
+  style?: CSSProperties;
+};
+export declare function PromptForwardButton(props: PromptForwardButtonProps): JSX.Element;
+export type { ChatPromptRequest, ChatPromptTarget } from '@nexus/chat-core';
+export declare function forwardChatPrompt(request: import('@nexus/chat-core').ChatPromptRequest): {
+  queued: boolean;
+};
+export declare function hasChatPromptForwarder(): boolean;
+export declare function registerChatPromptForwarder(
+  next: ((request: import('@nexus/chat-core').ChatPromptRequest) => void | Promise<void>) | null,
+): () => void;
 export type NexusChatWidgetMode = 'floating' | 'split';
 export type NexusChatWidgetShellProps = NexusChatAppProps & {
   title?: string;

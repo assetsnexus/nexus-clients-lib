@@ -52,6 +52,17 @@ export {
   type AppRouteContext,
 } from './host-page-context.js';
 export { detectClientTimezone } from './client-timezone.js';
+export {
+  forwardChatPrompt,
+  registerChatPromptForwarder,
+  hasChatPromptForwarder,
+  resolvePromptTarget,
+  chatPromptToPrefillMessage,
+  resetChatPromptForwarderForTests,
+  type ChatPromptRequest,
+  type ChatPromptTarget,
+  type ChatPromptForwarder,
+} from './prompt-forward.js';
 import { StreamEndpointResolver } from './stream/stream-endpoint-resolver.js';
 import {
   LiveAttachSession,
