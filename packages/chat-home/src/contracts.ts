@@ -38,6 +38,12 @@ export type HomeWidgetContext = {
   command: HomeCommandClient;
   cache: HomeCache;
   identity: HomeIdentity;
+  /**
+   * Region/gateway base URL used to absolutize `/public-files/...` assets. An
+   * app origin would turn a relative path into an HTML history fallback, which
+   * is why a logo renders as a broken-image placeholder without it.
+   */
+  publicFilesBaseUrl?: string;
   /** Chat/shell translator. Widgets pass stable keys (see `HOME_I18N`). */
   t?: (key: string, vars?: Record<string, unknown>) => string;
   /** Resume or start a conversation with an agent (used by the Apps widget). */
@@ -87,6 +93,11 @@ export type HomeWidgetResult<D = unknown> = {
   gap?: HomePermissionGap;
   error?: { code?: string; message: string };
   /**
+   * Total rows the source holds (not just the page). Lets a renderer offer a
+   * "Show all" footer without a second query.
+   */
+  total?: number;
+  /**
    * `true` when at least one source answered while another was unavailable
    * (aggregated object widgets). Renderers show a "some sources unavailable"
    * hint instead of pretending the list is complete.
@@ -106,6 +117,23 @@ export type HomeWidgetVariant = {
   titleKey: string;
 };
 
+/** A per-row action a widget exposes (e.g. "Mark read"). */
+export type HomeWidgetItemAction = {
+  id: string;
+  titleKey: string;
+  perform(ctx: HomeWidgetContext, item: unknown): Promise<void>;
+};
+
+/** File metadata a renderer can hand to its file viewer. */
+export type HomeFileRef = {
+  id: string;
+  name: string;
+  mimeType?: string;
+  url?: string;
+  downloadUrl?: string;
+  openPath?: string;
+};
+
 export type HomeWidgetDefinition<D = unknown> = {
   /** Stable id used in layout config and cache keys. */
   id: string;
@@ -121,6 +149,8 @@ export type HomeWidgetDefinition<D = unknown> = {
   defaultVariant?: string;
   /** Push/event names that should invalidate the cached payload. */
   refreshOn?: string[];
+  /** Per-row actions the renderer should offer (mark read, complete, …). */
+  itemActions?: (item: unknown) => HomeWidgetItemAction[];
   load(
     ctx: HomeWidgetContext,
     opts?: { variant?: string },

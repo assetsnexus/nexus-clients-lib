@@ -166,8 +166,23 @@ export type NexusChatAppProps = {
   homeWidgets?: HomeWidgetDefinition[];
   /** Shared durable cache for home payloads; defaults to the chat cache. */
   homeCache?: HomeCache;
+  /** Region base URL for home widget assets; defaults to `createOptions.publicFilesBaseUrl`. */
+  homePublicFilesBaseUrl?: string;
   /** Open a home deep link (portal/app). */
   onHomeOpenUrl?: (url: string) => void;
+  /** "Show all" for a home widget (e.g. open the shell's Notifications view). */
+  onHomeOpenWidget?: (widgetId: string) => void;
+  /** Open a file in the built-in viewer (shell deep-link / home widget). */
+  openFileRequest?: {
+    file: {
+      id: string;
+      name: string;
+      mimeType?: string | null;
+      url?: string | null;
+      downloadUrl?: string | null;
+    };
+    token: number;
+  } | null;
   /** Install-a-Nexus-app rail for a home permission gap. */
   onHomeInstallApp?: (clientId: string) => void;
   /** Grant/elevation rail for a home permission gap. */
@@ -389,7 +404,10 @@ export function NexusChatApp({
   homeLayout,
   homeWidgets,
   homeCache,
+  homePublicFilesBaseUrl,
   onHomeOpenUrl,
+  onHomeOpenWidget,
+  openFileRequest,
   onHomeInstallApp,
   onHomeGrant,
   features: featuresProp,
@@ -1908,6 +1926,16 @@ export function NexusChatApp({
     setActiveViewerTabId(tabId);
   }, []);
 
+  /** Open a file handed down by the shell (Home tab recent-file click). */
+  const openFileRequestToken = openFileRequest?.token ?? 0;
+  const openedFileTokenRef = useRef(0);
+  useEffect(() => {
+    if (!openFileRequest || !openFileRequestToken) return;
+    if (openedFileTokenRef.current === openFileRequestToken) return;
+    openedFileTokenRef.current = openFileRequestToken;
+    openFile(openFileRequest.file);
+  }, [openFileRequest, openFileRequestToken, openFile]);
+
   const closeViewerTab = useCallback((tabId: string) => {
     setViewerTabs((prev) => {
       const next = prev.filter((t) => t.tabId !== tabId);
@@ -2470,10 +2498,15 @@ export function NexusChatApp({
                 client={homeCommand}
                 identity={homeIdentity}
                 cache={effectiveHomeCache}
+                publicFilesBaseUrl={
+                  homePublicFilesBaseUrl ?? createOptions?.publicFilesBaseUrl ?? undefined
+                }
                 layout={homeLayout}
                 widgets={homeWidgets}
                 locale={locale}
                 onOpenUrl={onHomeOpenUrl}
+                onOpenFile={openFile}
+                onOpenWidget={onHomeOpenWidget}
                 onInstallApp={onHomeInstallApp}
                 onGrant={onHomeGrant}
                 onError={(message) => setListError(message)}

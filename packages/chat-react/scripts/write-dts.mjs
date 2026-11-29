@@ -44,7 +44,19 @@ export type NexusChatAppProps = Record<string, unknown> & {
   homeWidgets?: import('@nexus/chat-home').HomeWidgetDefinition[];
   /** Shared durable cache for home payloads; defaults to the chat cache. */
   homeCache?: import('@nexus/chat-home').HomeCache;
+  homePublicFilesBaseUrl?: string;
   onHomeOpenUrl?: (url: string) => void;
+  onHomeOpenWidget?: (widgetId: string) => void;
+  openFileRequest?: {
+    file: {
+      id: string;
+      name: string;
+      mimeType?: string | null;
+      url?: string | null;
+      downloadUrl?: string | null;
+    };
+    token: number;
+  } | null;
   onHomeInstallApp?: (clientId: string) => void;
   onHomeGrant?: (gap: import('@nexus/chat-home').HomePermissionGap) => void;
 };
@@ -54,9 +66,13 @@ export type ChatHomeProps = Record<string, unknown> & {
   client: import('@nexus/chat-core').CommandClient;
   identity: import('@nexus/chat-home').HomeIdentity;
   cache: import('@nexus/chat-home').HomeCache;
+  publicFilesBaseUrl?: string;
   layout?: import('@nexus/chat-home').HomeLayoutConfig;
   widgets?: import('@nexus/chat-home').HomeWidgetDefinition[];
   onOpenAgent?: (agentId: string) => void | Promise<void>;
+  onOpenUrl?: (url: string) => void;
+  onOpenFile?: (file: import('@nexus/chat-home').HomeFileRef) => void;
+  onOpenWidget?: (widgetId: string) => void;
 };
 export declare const ChatHome: ComponentType<ChatHomeProps>;
 export type NexusChatWidgetMode = 'floating' | 'split';

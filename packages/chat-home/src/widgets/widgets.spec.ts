@@ -20,7 +20,11 @@ class MemoryHomeCache implements HomeCache {
   }
 }
 
-function ctx(routes: Routes, identity?: Partial<HomeIdentity>): HomeWidgetContext {
+function ctx(
+  routes: Routes,
+  identity?: Partial<HomeIdentity>,
+  extra?: Partial<HomeWidgetContext>,
+): HomeWidgetContext {
   return {
     command: {
       async send(command: string, payload?: Record<string, unknown>) {
@@ -32,6 +36,7 @@ function ctx(routes: Routes, identity?: Partial<HomeIdentity>): HomeWidgetContex
     cache: new MemoryHomeCache(),
     identity: { key: 'u1:o1', userId: 'u1', orgId: 'o1', ...identity },
     now: () => 1,
+    ...extra,
   };
 }
 
@@ -80,41 +85,74 @@ describe('notifications widget', () => {
     );
     expect(out.status).toBe('empty');
   });
+
+  it('shows the latest four, carries the total, and exposes mark-read', async () => {
+    const out = await runHomeWidget(
+      notificationsWidget,
+      ctx({
+        'anx.notification.list': () =>
+          ok({
+            notifications: [
+              { _id: 'n1', title: 'Critical', priority: 'highest', body: 'Body' },
+              { _id: 'n2', title: 'High', priority: 'high' },
+              { _id: 'n3', title: 'Normal', priority: 'normal' },
+              { _id: 'n4', title: 'Read', priority: 'low', readAt: '2026-01-01T00:00:00Z' },
+              { _id: 'n5', title: 'Overflow', priority: 'low' },
+            ],
+            total: 9,
+          }),
+      }),
+    );
+    expect(out.status).toBe('ok');
+    expect(out.data).toHaveLength(4);
+    expect(out.total).toBe(9);
+    expect(out.data?.[0]).toMatchObject({ id: 'n1', priority: 'highest', attention: true });
+    expect(out.data?.[1]).toMatchObject({ id: 'n2', attention: true });
+    expect(out.data?.[2]).toMatchObject({ id: 'n3', attention: false });
+    const unreadActions = notificationsWidget.itemActions?.(out.data?.[0]) ?? [];
+    expect(unreadActions.map((a) => a.id)).toEqual(['mark-read']);
+    const readActions = notificationsWidget.itemActions?.(out.data?.[3]) ?? [];
+    expect(readActions).toEqual([]);
+  });
 });
 
 describe('apps widget', () => {
   it('joins installed app grants with app agents from both agent rails', async () => {
     const out = await runHomeWidget(
       appsWidget,
-      ctx({
-        'anx.oauth2.grants.list': () =>
-          ok({
-            items: [
-              {
-                clientId: 'app1',
-                clientName: 'Xcamp',
-                clientLogoFileRef: '/public-files/app1.png',
-                clientHomepageUrl: 'https://xcamp.example',
-                clientTagline: 'Partner app',
-              },
-              { clientId: 'app2', clientName: 'Other' },
-            ],
-          }),
-        'anx.ai-agents.virtual-employees.list': () => [
-          { _id: 've1', employeeId: 'emp1', name: 'Rune', oauthClientId: 'app1' },
-          { _id: 've2', employeeId: 'emp2', name: 'Unrelated' },
-        ],
-        'anx.ai-agents.virtual-employees.list-public': () => [
-          { _id: 've1', employeeId: 'emp1', name: 'Rune', oauthClientId: 'app1' },
-          { _id: 've3', employeeId: 'emp3', name: 'Global', oauthClientId: 'app1' },
-        ],
-        'anx.ai-agents.app-installs.list': () =>
-          ok({
-            installs: [
-              { oauthClientId: 'app1', enabled: true, target: { kind: 've', veId: 've1' } },
-            ],
-          }),
-      }),
+      ctx(
+        {
+          'anx.oauth2.grants.list': () =>
+            ok({
+              items: [
+                {
+                  clientId: 'app1',
+                  clientName: 'Xcamp',
+                  clientLogoFileRef: '/public-files/app1.png',
+                  clientHomepageUrl: 'https://xcamp.example',
+                  clientTagline: 'Partner app',
+                },
+                { clientId: 'app2', clientName: 'Other' },
+              ],
+            }),
+          'anx.ai-agents.virtual-employees.list': () => [
+            { _id: 've1', employeeId: 'emp1', name: 'Rune', oauthClientId: 'app1' },
+            { _id: 've2', employeeId: 'emp2', name: 'Unrelated' },
+          ],
+          'anx.ai-agents.virtual-employees.list-public': () => [
+            { _id: 've1', employeeId: 'emp1', name: 'Rune', oauthClientId: 'app1' },
+            { _id: 've3', employeeId: 'emp3', name: 'Global', oauthClientId: 'app1' },
+          ],
+          'anx.ai-agents.app-installs.list': () =>
+            ok({
+              installs: [
+                { oauthClientId: 'app1', enabled: true, target: { kind: 've', veId: 've1' } },
+              ],
+            }),
+        },
+        undefined,
+        { publicFilesBaseUrl: 'https://r.example' },
+      ),
     );
     expect(out.status).toBe('ok');
     expect(out.partial).toBe(false);
@@ -123,7 +161,7 @@ describe('apps widget', () => {
     expect(out.data?.[0].installedOnAgentIds).toEqual(['ve1']);
     expect(out.data?.[0]).toMatchObject({
       name: 'Xcamp',
-      logoUrl: '/public-files/app1.png',
+      logoUrl: 'https://r.example/public-files/app1.png',
       homepageUrl: 'https://xcamp.example',
     });
   });
@@ -245,7 +283,31 @@ describe('recent files widget', () => {
       name: 'report.pdf',
       openPath: 'bfstorage://w1/f1',
       sizeBytes: 2048,
+      source: 'workspace',
     });
+  });
+
+  it('labels plain storage, workspaces and data rooms', async () => {
+    const out = await runHomeWidget(
+      recentFilesWidget,
+      ctx({
+        'anx.file.list': () =>
+          ok({
+            items: [
+              { _id: 'f0', originalName: 'loose.txt' },
+              { _id: 'f1', originalName: 'deal.pdf', workspaceId: 'w1' },
+              { _id: 'f2', originalName: 'deck.pdf', workspaceId: 'r1' },
+            ],
+          }),
+        'anx.workspace.list.all': () => ok({ items: [{ id: 'w1', name: 'Engineering' }] }),
+        'anx.data-room.list': () => ok({ items: [{ id: 'r1', name: 'Series A' }] }),
+      }),
+    );
+    expect(out.data?.map((f) => [f.id, f.source, f.sourceName])).toEqual([
+      ['f0', 'storage', undefined],
+      ['f1', 'workspace', 'Engineering'],
+      ['f2', 'data_room', 'Series A'],
+    ]);
   });
 });
 

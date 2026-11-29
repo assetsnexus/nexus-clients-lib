@@ -3,6 +3,7 @@ export * from './command.js';
 export * from './permissions.js';
 export * from './cache.js';
 export * from './adapter.js';
+export * from './assets.js';
 export * from './registry.js';
 
 export * from './widgets/notifications.js';

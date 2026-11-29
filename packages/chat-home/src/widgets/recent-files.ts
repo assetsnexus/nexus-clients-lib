@@ -1,5 +1,14 @@
-import type { HomeWidgetDefinition, HomeWidgetLoadResult } from '../contracts.js';
-import { asRecord, firstStr, iso, listFrom, num, unwrapCommandResult } from '../command.js';
+import type { HomeWidgetContext, HomeWidgetDefinition, HomeWidgetLoadResult } from '../contracts.js';
+import {
+  asRecord,
+  firstStr,
+  iso,
+  listFrom,
+  num,
+  unwrapCommandResult,
+} from '../command.js';
+
+export type HomeFileSource = 'storage' | 'workspace' | 'data_room';
 
 export type HomeRecentFileItem = {
   id: string;
@@ -9,6 +18,10 @@ export type HomeRecentFileItem = {
   sizeBytes?: number;
   updatedAt?: string;
   workspaceId?: string;
+  /** Where the file lives, so the row can name its source. */
+  source: HomeFileSource;
+  sourceId?: string;
+  sourceName?: string;
   /** Agent-recognisable open path (`bfstorage://<workspaceId>/<fileId>`). */
   openPath?: string;
 };
@@ -27,13 +40,57 @@ function toItem(raw: unknown): HomeRecentFileItem | null {
     sizeBytes: num(rec.sizeBytes),
     updatedAt: iso(rec.updatedAt) ?? iso(rec.createdAt),
     workspaceId,
-    openPath: workspaceId ? `bfstorage://${workspaceId}/${id}` : undefined,
+    source: workspaceId ? 'workspace' : 'storage',
+    sourceId: workspaceId,
+    openPath: workspaceId ? `bfstorage://${workspaceId}/${id}` : `bfstorage://${id}`,
   };
 }
 
+type SourceInfo = { kind: 'workspace' | 'data_room'; name: string };
+
+async function settle<T>(fn: () => Promise<T>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Recently touched files for the caller's org/user storage. The list command is
- * tenant-scoped from the identity; the widget only asks for a small page.
+ * Resolve workspace/data-room names for the visible files. Both lists are
+ * best-effort: a failed lookup leaves the row labelled by its raw source kind
+ * rather than hiding the file.
+ */
+async function loadSourceNames(ctx: HomeWidgetContext): Promise<Map<string, SourceInfo>> {
+  const map = new Map<string, SourceInfo>();
+  const [workspaces, rooms] = await Promise.all([
+    settle(() =>
+      ctx.command
+        .send('anx.workspace.list.all', { limit: 100, visibility: 'all' })
+        .then(unwrapCommandResult),
+    ),
+    settle(() => ctx.command.send('anx.data-room.list', { limit: 100 }).then(unwrapCommandResult)),
+  ]);
+
+  for (const raw of listFrom(workspaces, 'workspaces')) {
+    const rec = asRecord(raw);
+    const id = firstStr(rec.id, rec._id, rec.workspaceId);
+    const name = firstStr(rec.name, rec.title);
+    if (id && name) map.set(id, { kind: 'workspace', name });
+  }
+  for (const raw of listFrom(rooms, 'dataRooms', 'rooms')) {
+    const rec = asRecord(raw);
+    const id = firstStr(rec.id, rec._id, rec.dataRoomId);
+    const name = firstStr(rec.name, rec.title);
+    if (id && name) map.set(id, { kind: 'data_room', name });
+  }
+  return map;
+}
+
+/**
+ * Recently touched files for the caller's storage, each labelled with its
+ * source (plain storage / workspace / data room) so the row can say where it
+ * lives. The list command is tenant-scoped from the identity.
  */
 export const recentFilesWidget: HomeWidgetDefinition<HomeRecentFileItem[]> = {
   id: 'recent-files',
@@ -42,12 +99,27 @@ export const recentFilesWidget: HomeWidgetDefinition<HomeRecentFileItem[]> = {
   refreshOn: ['file', 'storage'],
   async load(ctx): Promise<HomeWidgetLoadResult<HomeRecentFileItem[]>> {
     const payload = unwrapCommandResult(
-      await ctx.command.send('anx.file.list', { limit: 6, sort: 'recent' }),
+      await ctx.command.send('anx.file.list', { limit: 6 }),
     );
     const items = listFrom(payload)
       .map(toItem)
       .filter((item): item is HomeRecentFileItem => item !== null)
       .slice(0, 6);
-    return items.length ? { status: 'ok', data: items } : { status: 'empty', data: [] };
+    if (!items.length) return { status: 'empty', data: [] };
+
+    const needsLookup = items.some((item) => item.workspaceId);
+    const names = needsLookup ? await loadSourceNames(ctx) : new Map<string, SourceInfo>();
+
+    const labelled = items.map((item) => {
+      if (!item.workspaceId) return item;
+      const hit = names.get(item.workspaceId);
+      return {
+        ...item,
+        source: hit?.kind ?? 'workspace',
+        sourceName: hit?.name ?? item.workspaceId,
+      };
+    });
+
+    return { status: 'ok', data: labelled };
   },
 };

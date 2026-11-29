@@ -9,11 +9,13 @@ import {
   runHomeWidget,
   writeCachedHomeWidget,
   type HomeCache,
+  type HomeFileRef,
   type HomeIdentity,
   type HomeLayoutConfig,
   type HomePermissionGap,
   type HomeWidgetContext,
   type HomeWidgetDefinition,
+  type HomeWidgetItemAction,
   type HomeWidgetResult,
   type HomeWidgetVariant,
 } from '@nexus/chat-home';
@@ -25,9 +27,11 @@ const DEFAULT_LABELS: Record<string, string> = {
   'home.retry': 'Retry',
   'home.loading': 'Loading…',
   'home.empty': 'Nothing here yet.',
+  'home.showAll': 'Show all',
   'home.install': 'Install app',
   'home.grant': 'Grant access',
   'home.notifications.title': 'Notifications',
+  'home.notifications.markRead': 'Mark read',
   'home.apps.title': 'Apps',
   'home.apps.chat': 'Chat',
   'home.apps.open': 'Open',
@@ -36,6 +40,9 @@ const DEFAULT_LABELS: Record<string, string> = {
   'home.work.notes': 'Notes',
   'home.work.crm': 'CRM activity',
   'home.recentFiles.title': 'Recent files',
+  'home.recentFiles.storage': 'Storage',
+  'home.recentFiles.workspace': 'Workspace',
+  'home.recentFiles.dataRoom': 'Data room',
   'home.actions.title': 'Needs action',
 };
 
@@ -45,6 +52,8 @@ export type ChatHomeProps = {
   client: CommandClient;
   identity: HomeIdentity;
   cache: HomeCache;
+  /** Region/gateway base URL for `/public-files/...` logos and avatars. */
+  publicFilesBaseUrl?: string;
   /** User layout: widget order / hidden ids. */
   layout?: HomeLayoutConfig;
   /** Extra widgets (e.g. a Nexus app's own tools). */
@@ -60,6 +69,10 @@ export type ChatHomeProps = {
   onOpenAgent?: (agentId: string) => void | Promise<void>;
   /** Open an item's deep link (portal / app). */
   onOpenUrl?: (url: string) => void;
+  /** Open a recent file in the host's file viewer. */
+  onOpenFile?: (file: HomeFileRef) => void;
+  /** "Show all" for a widget (e.g. open the shell's Notifications view). */
+  onOpenWidget?: (widgetId: string) => void;
   /** Existing install rail: open the portal app install page. */
   onInstallApp?: (clientId: string) => void;
   /** Existing grant rail: open the elevation / permissions prompt. */
@@ -111,11 +124,26 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.map((v) => text(v)).filter((v): v is string => Boolean(v))
+    : [];
+}
+
+function initials(value: string | undefined): string {
+  const parts = (value ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  const head = parts[0][0] ?? '';
+  const tail = parts.length > 1 ? parts[parts.length - 1][0] ?? '' : '';
+  return `${head}${tail}`.toUpperCase() || '?';
+}
+
 export function ChatHome({
   chat,
   client,
   identity,
   cache,
+  publicFilesBaseUrl,
   layout,
   widgets,
   enableNativeWidgets = true,
@@ -124,6 +152,8 @@ export function ChatHome({
   t,
   onOpenAgent,
   onOpenUrl,
+  onOpenFile,
+  onOpenWidget,
   onInstallApp,
   onGrant,
   onError,
@@ -138,6 +168,8 @@ export function ChatHome({
   onOpenUrlRef.current = onOpenUrl;
   const onOpenAgentRef = useRef(onOpenAgent);
   onOpenAgentRef.current = onOpenAgent;
+  const onOpenFileRef = useRef(onOpenFile);
+  onOpenFileRef.current = onOpenFile;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
   const stableIdentity = useMemo<HomeIdentity>(
@@ -173,6 +205,7 @@ export function ChatHome({
       command: { send: (command, payload) => client.send(command, payload) },
       cache,
       identity: stableIdentity,
+      publicFilesBaseUrl,
       locale,
       t: label,
       openConversation: (agentId) => {
@@ -182,7 +215,7 @@ export function ChatHome({
       openUrl: (url) => onOpenUrlRef.current?.(url),
       now: () => Date.now(),
     }),
-    [client, cache, stableIdentity, locale, label, chat],
+    [client, cache, stableIdentity, publicFilesBaseUrl, locale, label, chat],
   );
 
   const loadOne = useCallback(
@@ -247,6 +280,31 @@ export function ChatHome({
     [chat],
   );
 
+  const openFile = useCallback((file: HomeFileRef) => {
+    if (onOpenFileRef.current) {
+      onOpenFileRef.current(file);
+      return;
+    }
+    if (file.openPath) onOpenUrlRef.current?.(file.openPath);
+  }, []);
+
+  const runAction = useCallback(
+    async (
+      def: HomeWidgetDefinition,
+      variant: string | undefined,
+      action: HomeWidgetItemAction,
+      item: unknown,
+    ) => {
+      try {
+        await action.perform(ctx, item);
+      } catch (error) {
+        onErrorRef.current?.(error instanceof Error ? error.message : String(error));
+      }
+      await loadOne(def, variant);
+    },
+    [ctx, loadOne],
+  );
+
   if (!defs.length) return null;
 
   return (
@@ -286,14 +344,17 @@ export function ChatHome({
                 ) : null}
               </header>
               <HomeCardBody
-                widgetId={def.id}
+                def={def}
                 state={state}
                 label={label}
                 locale={locale}
                 openAgent={openAgent}
+                openFile={openFile}
                 onOpenUrl={onOpenUrl}
                 onInstallApp={onInstallApp}
                 onGrant={onGrant}
+                onOpenWidget={onOpenWidget}
+                onAction={(action, item) => void runAction(def, activeVariant, action, item)}
                 onRetry={() => void loadOne(def, activeVariant)}
               />
             </section>
@@ -305,24 +366,30 @@ export function ChatHome({
 }
 
 function HomeCardBody({
-  widgetId,
+  def,
   state,
   label,
   locale,
   openAgent,
+  openFile,
   onOpenUrl,
   onInstallApp,
   onGrant,
+  onOpenWidget,
+  onAction,
   onRetry,
 }: {
-  widgetId: string;
+  def: HomeWidgetDefinition;
   state: WidgetState | undefined;
   label: (key: string) => string;
   locale?: string;
   openAgent: (agentId: string) => void;
+  openFile: (file: HomeFileRef) => void;
   onOpenUrl?: (url: string) => void;
   onInstallApp?: (clientId: string) => void;
   onGrant?: (gap: HomePermissionGap) => void;
+  onOpenWidget?: (widgetId: string) => void;
+  onAction: (action: HomeWidgetItemAction, item: unknown) => void;
   onRetry: () => void;
 }) {
   if (!state?.result) {
@@ -371,87 +438,228 @@ function HomeCardBody({
   }
 
   const items = asItems(result.data);
+  const actionsFor = (item: unknown): HomeWidgetItemAction[] =>
+    def.itemActions?.(item) ?? [];
+  const footer =
+    result.total !== undefined && result.total > items.length ? (
+      <button
+        type="button"
+        className="nexus-chat-home__showall"
+        onClick={() => onOpenWidget?.(def.id)}
+        disabled={!onOpenWidget}
+      >
+        {label('home.showAll')}
+      </button>
+    ) : null;
 
-  if (widgetId === 'apps') {
+  if (def.id === 'notifications') {
     return (
+      <>
+        <ul className="nexus-chat-home__list">
+          {items.map((item, index) => {
+            const id = text(item.id) || String(index);
+            const read = item.read === true;
+            const priority = text(item.priority);
+            const sourceLabel = text(item.sourceLabel);
+            const body = text(item.body);
+            const when = relativeTime(text(item.createdAt), locale);
+            const tags = stringList(item.tags);
+            const markRead = actionsFor(item).find((action) => action.id === 'mark-read');
+            return (
+              <li
+                key={id}
+                className={`nexus-chat-home__notif${read ? '' : ' is-unread'}`}
+              >
+                {text(item.avatarUrl) ? (
+                  <img
+                    className="nexus-chat-home__avatar"
+                    src={String(item.avatarUrl)}
+                    alt=""
+                  />
+                ) : (
+                  <span className="nexus-chat-home__avatar nexus-chat-home__avatar--fallback">
+                    {initials(sourceLabel || text(item.title))}
+                  </span>
+                )}
+                <div className="nexus-chat-home__notif-copy">
+                  <div className="nexus-chat-home__notif-title">
+                    {priority ? (
+                      <span
+                        className={`nexus-chat-home__priority nexus-chat-home__priority--${priority.toLowerCase()}`}
+                      >
+                        {priority}
+                      </span>
+                    ) : null}
+                    <strong>{text(item.title)}</strong>
+                  </div>
+                  {sourceLabel ? (
+                    <span className="nexus-chat-home__muted">{sourceLabel}</span>
+                  ) : null}
+                  {body ? (
+                    <p className="nexus-chat-home__clamp">{body}</p>
+                  ) : null}
+                  {tags.length ? (
+                    <span className="nexus-chat-home__tags">
+                      {tags.slice(0, 3).map((tag) => (
+                        <span key={tag} className="nexus-chat-home__tag">
+                          {tag}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="nexus-chat-home__row-meta">
+                  {when ? <span>{when}</span> : null}
+                  {!read && markRead ? (
+                    <button
+                      type="button"
+                      className="nexus-chat-home__linkbtn"
+                      onClick={() => onAction(markRead, item)}
+                    >
+                      {label(markRead.titleKey)}
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {footer}
+      </>
+    );
+  }
+
+  if (def.id === 'apps') {
+    return (
+      <>
+        <ul className="nexus-chat-home__list">
+          {items.map((item, index) => {
+            const clientId = text(item.clientId) || String(index);
+            const name = text(item.name);
+            const agents = Array.isArray(item.agents)
+              ? (item.agents as Record<string, unknown>[])
+              : [];
+            const firstAgentId = agents.length ? text(agents[0].id) : undefined;
+            const homepage = text(item.homepageUrl);
+            const logo = text(item.logoUrl);
+            return (
+              <li key={clientId} className="nexus-chat-home__app">
+                {logo ? (
+                  <img className="nexus-chat-home__logo" src={logo} alt="" />
+                ) : (
+                  <span className="nexus-chat-home__logo nexus-chat-home__logo--fallback">
+                    {initials(name)}
+                  </span>
+                )}
+                <div className="nexus-chat-home__app-body">
+                  <strong>{name}</strong>
+                  {text(item.tagline) ? (
+                    <span className="nexus-chat-home__muted">{String(item.tagline)}</span>
+                  ) : null}
+                </div>
+                <div className="nexus-chat-home__app-actions">
+                  {firstAgentId ? (
+                    <button
+                      type="button"
+                      className="nexus-chat__btn"
+                      onClick={() => openAgent(firstAgentId)}
+                    >
+                      {label('home.apps.chat')}
+                    </button>
+                  ) : null}
+                  {homepage ? (
+                    <button
+                      type="button"
+                      className="nexus-chat__btn"
+                      onClick={() => onOpenUrl?.(homepage)}
+                      disabled={!onOpenUrl}
+                    >
+                      {label('home.apps.open')}
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {footer}
+      </>
+    );
+  }
+
+  const isRecentFiles = def.id === 'recent-files';
+
+  return (
+    <>
       <ul className="nexus-chat-home__list">
         {items.map((item, index) => {
-          const clientId = text(item.clientId) || String(index);
-          const agents = Array.isArray(item.agents)
-            ? (item.agents as Record<string, unknown>[])
-            : [];
-          const firstAgentId = agents.length ? text(agents[0].id) : undefined;
-          const homepage = text(item.homepageUrl);
+          const id = text(item.id) || text(item.clientId) || String(index);
+          const title = text(item.title) || text(item.name) || text(item.leadTitle) || id;
+          const subtitle = text(item.subtitle) || text(item.body) || text(item.tagline);
+          const when = relativeTime(
+            text(item.updatedAt) || text(item.createdAt) || text(item.dueAt),
+            locale,
+          );
+          const deepLink = text(item.deepLink) || text(item.openPath);
+          const source = text(item.source) as
+            | 'storage'
+            | 'workspace'
+            | 'data_room'
+            | undefined;
+          const sourceLabel = isRecentFiles
+            ? text(item.sourceName) ||
+              (source === 'data_room'
+                ? label('home.recentFiles.dataRoom')
+                : source === 'workspace'
+                  ? label('home.recentFiles.workspace')
+                  : label('home.recentFiles.storage'))
+            : undefined;
+          const actions = actionsFor(item);
+          const onActivate = () => {
+            if (isRecentFiles) {
+              openFile({
+                id,
+                name: text(item.name) || title,
+                mimeType: text(item.contentType),
+                openPath: text(item.openPath),
+              });
+              return;
+            }
+            if (deepLink) onOpenUrl?.(deepLink);
+          };
           return (
-            <li key={clientId} className="nexus-chat-home__app">
-              {text(item.logoUrl) ? (
-                <img className="nexus-chat-home__logo" src={String(item.logoUrl)} alt="" />
-              ) : (
-                <span className="nexus-chat-home__logo nexus-chat-home__logo--fallback" />
-              )}
-              <div className="nexus-chat-home__app-body">
-                <strong>{text(item.name)}</strong>
-                {text(item.tagline) ? (
-                  <span className="nexus-chat-home__muted">{String(item.tagline)}</span>
+            <li key={id} className="nexus-chat-home__row">
+              <button
+                type="button"
+                className="nexus-chat-home__row-main"
+                onClick={onActivate}
+                disabled={!deepLink && !isRecentFiles}
+              >
+                <strong>{title}</strong>
+                {sourceLabel ? (
+                  <span className="nexus-chat-home__source">{sourceLabel}</span>
                 ) : null}
-              </div>
-              <div className="nexus-chat-home__app-actions">
-                {firstAgentId ? (
+                {subtitle ? <span className="nexus-chat-home__muted">{subtitle}</span> : null}
+              </button>
+              <div className="nexus-chat-home__row-meta">
+                {text(item.status) ? <span>{String(item.status)}</span> : null}
+                {when ? <span>{when}</span> : null}
+                {actions.map((action) => (
                   <button
+                    key={action.id}
                     type="button"
-                    className="nexus-chat__btn"
-                    onClick={() => openAgent(firstAgentId)}
+                    className="nexus-chat-home__linkbtn"
+                    onClick={() => onAction(action, item)}
                   >
-                    {label('home.apps.chat')}
+                    {label(action.titleKey)}
                   </button>
-                ) : null}
-                {homepage ? (
-                  <button
-                    type="button"
-                    className="nexus-chat__btn"
-                    onClick={() => onOpenUrl?.(homepage)}
-                    disabled={!onOpenUrl}
-                  >
-                    {label('home.apps.open')}
-                  </button>
-                ) : null}
+                ))}
               </div>
             </li>
           );
         })}
       </ul>
-    );
-  }
-
-  return (
-    <ul className="nexus-chat-home__list">
-      {items.map((item, index) => {
-        const id = text(item.id) || text(item.clientId) || String(index);
-        const title = text(item.title) || text(item.name) || text(item.leadTitle) || id;
-        const subtitle = text(item.subtitle) || text(item.body) || text(item.tagline);
-        const when = relativeTime(
-          text(item.updatedAt) || text(item.createdAt) || text(item.dueAt),
-          locale,
-        );
-        const deepLink = text(item.deepLink) || text(item.openPath);
-        return (
-          <li key={id} className="nexus-chat-home__row">
-            <button
-              type="button"
-              className="nexus-chat-home__row-main"
-              onClick={() => deepLink && onOpenUrl?.(deepLink)}
-              disabled={!deepLink || !onOpenUrl}
-            >
-              <strong>{title}</strong>
-              {subtitle ? <span className="nexus-chat-home__muted">{subtitle}</span> : null}
-            </button>
-            <div className="nexus-chat-home__row-meta">
-              {text(item.status) ? <span>{String(item.status)}</span> : null}
-              {when ? <span>{when}</span> : null}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+      {footer}
+    </>
   );
 }

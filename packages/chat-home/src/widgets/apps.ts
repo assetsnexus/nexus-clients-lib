@@ -6,6 +6,7 @@ import {
   str,
   unwrapCommandResult,
 } from '../command.js';
+import { resolveLogoUrl } from '../assets.js';
 
 export type HomeAppAgent = {
   /** Agent id used to start/resume a conversation. */
@@ -164,10 +165,23 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
       });
     }
 
-    return apps.length
+    // App logos are region-relative paths (`/public-files/...`). Absolutize them
+    // (or resolve a legacy file id) so the browser can cache the image normally;
+    // a bare path against the app origin is what renders as a broken placeholder.
+    const withLogos = await Promise.all(
+      apps.map(async (app) => ({
+        ...app,
+        logoUrl: await resolveLogoUrl(app.logoUrl, {
+          baseUrl: ctx.publicFilesBaseUrl,
+          command: ctx.command,
+        }),
+      })),
+    );
+
+    return withLogos.length
       ? {
           status: 'ok',
-          data: apps,
+          data: withLogos,
           partial: !orgAgents.ok || !publicAgents.ok || !installs.ok,
         }
       : { status: 'empty', data: [] };

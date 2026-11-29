@@ -12,12 +12,15 @@ type Routes = Record<string, (payload?: Record<string, unknown>) => unknown>;
 const EMPTY_ROUTES: Routes = {
   'anx.notification.list': () => ({ notifications: [] }),
   'anx.oauth2.grants.list': () => ({ items: [] }),
+  'anx.oauth2.client.public-branding': () => ({ clientId: 'app1', name: 'App' }),
   'anx.ai-agents.virtual-employees.list': () => [],
   'anx.ai-agents.virtual-employees.list-public': () => [],
   'anx.ai-agents.app-installs.list': () => ({ installs: [] }),
   'anx.tasks.list': () => ({ items: [] }),
   'anx.notes.list': () => ({ items: [] }),
   'anx.file.list': () => ({ items: [] }),
+  'anx.workspace.list.all': () => ({ items: [] }),
+  'anx.data-room.list': () => ({ items: [] }),
   'anx.action-inbox.list': () => ({ items: [] }),
 };
 
