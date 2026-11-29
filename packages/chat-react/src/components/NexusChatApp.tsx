@@ -163,7 +163,9 @@ export type NexusChatAppProps = {
    * conversation is selected. Disabled with `features.homeDashboard: false`.
    */
   homeLayout?: HomeLayoutConfig;
-  /** Extra home widgets (e.g. a Nexus app's own tools). */
+  /** Extra home applets (e.g. a Nexus app's own tools). */
+  homeApplets?: HomeWidgetDefinition[];
+  /** Back-compat alias for `homeApplets`. */
   homeWidgets?: HomeWidgetDefinition[];
   /** Shared durable cache for home payloads; defaults to the chat cache. */
   homeCache?: HomeCache;
@@ -405,6 +407,7 @@ export function NexusChatApp({
   theme,
   slots,
   homeLayout,
+  homeApplets,
   homeWidgets,
   homeCache,
   homePublicFilesBaseUrl,
@@ -2554,6 +2557,7 @@ export function NexusChatApp({
                   homePublicFilesBaseUrl ?? createOptions?.publicFilesBaseUrl ?? undefined
                 }
                 layout={homeLayout}
+                applets={homeApplets}
                 widgets={homeWidgets}
                 locale={locale}
                 onOpenUrl={onHomeOpenUrl}

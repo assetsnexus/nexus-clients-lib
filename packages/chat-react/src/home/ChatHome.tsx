@@ -65,7 +65,9 @@ export type ChatHomeProps = {
   publicFilesBaseUrl?: string;
   /** User layout: widget order / hidden ids. */
   layout?: HomeLayoutConfig;
-  /** Extra widgets (e.g. a Nexus app's own tools). */
+  /** Extra applets (the public name for a home widget). */
+  applets?: HomeWidgetDefinition[];
+  /** Back-compat alias for `applets`. */
   widgets?: HomeWidgetDefinition[];
   /** Register the native Nexus widgets. Default true. */
   enableNativeWidgets?: boolean;
@@ -158,6 +160,7 @@ export function ChatHome({
   sendAs,
   publicFilesBaseUrl,
   layout,
+  applets,
   widgets,
   enableNativeWidgets = true,
   refreshToken = 0,
@@ -225,12 +228,13 @@ export function ChatHome({
 
   useEffect(() => {
     if (enableNativeWidgets) registerNativeHomeWidgets();
-    if (widgets?.length) registerHomeWidgets(widgets);
+    const extra = [...(applets ?? []), ...(widgets ?? [])];
+    if (extra.length) registerHomeWidgets(extra);
     setDefs(resolveHomeLayout(layout));
-    // `layoutKey` serializes the user layout; `widgets` identity changes when a
-    // host registers a new set.
+    // `layoutKey` serializes the user layout; an applet list identity change
+    // means a host registered a new set.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutKey, widgets, enableNativeWidgets]);
+  }, [layoutKey, applets, widgets, enableNativeWidgets]);
 
   const ctx = useMemo<HomeWidgetContext>(
     () => ({
