@@ -4,6 +4,7 @@ import {
   isHttpAllowed,
   type NexusCanvasManifest,
 } from './manifest.js';
+import type { CanvasErrorCollector } from './errors.js';
 
 export type CanvasHttpRequest = {
   url: string;
@@ -34,6 +35,8 @@ export type CanvasHostBridgeOptions = {
   target: { postMessage(message: unknown, targetOrigin?: string): void } | null;
   /** Optional command patterns the user enabled in the disclosure panel. */
   grantedOptionalCommands?: Iterable<string>;
+  /** Scoped error log (iframe errors + failed calls). */
+  errors?: CanvasErrorCollector;
   onReady?: () => void;
 };
 
@@ -100,6 +103,16 @@ export function createCanvasHostBridge(options: CanvasHostBridgeOptions): Canvas
         return;
       }
 
+      if (type === 'error') {
+        options.errors?.push({
+          kind: 'error',
+          message: typeof data.message === 'string' ? data.message : 'Canvas error',
+          stack: typeof data.stack === 'string' ? data.stack : null,
+          source: typeof data.source === 'string' ? data.source : null,
+        });
+        return;
+      }
+
       if (type === 'command') {
         const command = typeof data.command === 'string' ? data.command.trim() : '';
         if (!command) {
@@ -107,13 +120,21 @@ export function createCanvasHostBridge(options: CanvasHostBridgeOptions): Canvas
           return;
         }
         if (!isCommandAllowed(manifest, command, granted)) {
-          reply(requestId, false, `Command not allowed by the canvas manifest: ${command}`);
+          const message = `Command not allowed by the canvas manifest: ${command}`;
+          options.errors?.push({ kind: 'command', message, requestId: String(requestId ?? '') });
+          reply(requestId, false, message);
           return;
         }
         const payload = record(data.payload) ?? {};
         try {
           reply(requestId, true, await host.command(command, payload));
         } catch (error) {
+          options.errors?.push({
+            kind: 'command',
+            message: errorText(error),
+            requestId: String(requestId ?? ''),
+            context: command,
+          });
           reply(requestId, false, error);
         }
         return;
@@ -127,11 +148,9 @@ export function createCanvasHostBridge(options: CanvasHostBridgeOptions): Canvas
           return;
         }
         if (!isHttpAllowed(manifest, url, method)) {
-          httpReply(
-            requestId,
-            false,
-            `HTTP request not allowed by the canvas manifest: ${method} ${url}`,
-          );
+          const message = `HTTP request not allowed by the canvas manifest: ${method} ${url}`;
+          options.errors?.push({ kind: 'http', message, requestId: String(requestId ?? '') });
+          httpReply(requestId, false, message);
           return;
         }
         if (!host.http) {
@@ -148,6 +167,12 @@ export function createCanvasHostBridge(options: CanvasHostBridgeOptions): Canvas
           });
           httpReply(requestId, true, result);
         } catch (error) {
+          options.errors?.push({
+            kind: 'http',
+            message: errorText(error),
+            requestId: String(requestId ?? ''),
+            context: `${method} ${url}`,
+          });
           httpReply(requestId, false, error);
         }
         return;
@@ -161,8 +186,12 @@ export function createCanvasHostBridge(options: CanvasHostBridgeOptions): Canvas
         if (!handler) return;
         try {
           await handler(record(data.payload) ?? {});
-        } catch {
-          // Client actions are fire-and-forget from the canvas' perspective.
+        } catch (error) {
+          options.errors?.push({
+            kind: 'error',
+            message: errorText(error),
+            context: `client event ${eventType}`,
+          });
         }
       }
     },

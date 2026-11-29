@@ -58,6 +58,41 @@ function bridgeScript(manifest: NexusCanvasManifest): string {
     if (payload) for (var k in payload) msg[k] = payload[k];
     window.parent.postMessage(msg, '*');
   }
+  function safeString(value) {
+    try {
+      if (typeof value === 'string') return value;
+      if (value instanceof Error) return value.message;
+      return JSON.stringify(value);
+    } catch (e) {
+      return String(value);
+    }
+  }
+  window.addEventListener('error', function (event) {
+    post('error', {
+      kind: 'error',
+      message: safeString(event.message),
+      stack: event.error && event.error.stack,
+      source: (event.filename || '') + ':' + (event.lineno || 0) + ':' + (event.colno || 0)
+    });
+  });
+  window.addEventListener('unhandledrejection', function (event) {
+    var reason = event.reason;
+    post('error', {
+      kind: 'unhandledrejection',
+      message: safeString(reason && reason.message ? reason.message : reason),
+      stack: reason && reason.stack
+    });
+  });
+  var __canvasConsoleError = console.error.bind(console);
+  console.error = function () {
+    try {
+      post('error', {
+        kind: 'console',
+        message: Array.prototype.map.call(arguments, safeString).join(' ')
+      });
+    } catch (e) { /* never break the canvas' own logging */ }
+    return __canvasConsoleError.apply(null, arguments);
+  };
   function request(type, payload) {
     return new Promise(function (resolve, reject) {
       var requestId = type + '-' + Date.now() + '-' + (++seq);

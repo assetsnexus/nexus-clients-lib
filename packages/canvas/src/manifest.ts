@@ -30,6 +30,37 @@ export type CanvasLibrary = {
   kind?: 'script' | 'style';
 };
 
+/** A Nexus OAuth app the canvas depends on (same vocabulary as the app manifest). */
+export type CanvasAppDependency = {
+  clientId: string;
+  /** `all` or exact/prefix tool names the app exposes. */
+  tools?: 'all' | string[];
+  /** Optional app capabilities/object types the canvas needs. */
+  capabilities?: string[];
+  reason?: string;
+};
+
+export type CanvasAppPermissions = {
+  required?: CanvasAppDependency[];
+  optional?: CanvasAppDependency[];
+};
+
+/** Installed app as resolved by the host (grants + app manifest). */
+export type InstalledCanvasApp = {
+  clientId: string;
+  name?: string;
+  tools?: string[];
+  capabilities?: string[];
+  toolExposure?: 'none' | 'all' | 'allowlist' | 'blocklist';
+};
+
+export type CanvasAppDependencyGap = {
+  clientId: string;
+  kind: 'app' | 'tool' | 'capability';
+  name?: string;
+  message: string;
+};
+
 export type NexusCanvasManifest = {
   version: 1;
   name: string;
@@ -46,6 +77,7 @@ export type NexusCanvasManifest = {
     http?: CanvasHttpPermission[];
     clientEvents?: CanvasClientEventPermission[];
     libs?: CanvasLibrary[];
+    apps?: CanvasAppPermissions;
   };
 };
 
@@ -59,6 +91,7 @@ export type CanvasPermissionSummary = {
   http: CanvasHttpPermission[];
   clientEvents: string[];
   libs: CanvasLibrary[];
+  apps: { required: CanvasAppDependency[]; optional: CanvasAppDependency[] };
 };
 
 const COMMAND_PATTERN = /^anx\.[a-z0-9][a-z0-9.*-]*$/i;
@@ -68,6 +101,8 @@ const MAX_COMMANDS = 64;
 const MAX_HTTP = 16;
 const MAX_EVENTS = 16;
 const MAX_LIBS = 16;
+const MAX_APPS = 16;
+const TOOL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 const MAX_TEXT = 2000;
 
 function str(value: unknown): string | undefined {
@@ -123,6 +158,79 @@ function stringList(
     errors.push(`${field} must have at most ${opts.max} entries`);
   }
   return out;
+}
+
+function appDependency(
+  raw: unknown,
+  field: string,
+  errors: string[],
+): CanvasAppDependency | null {
+  const rec = record(raw);
+  if (!rec) {
+    errors.push(`${field} must be an object`);
+    return null;
+  }
+  const clientId = str(rec.clientId);
+  if (!clientId) {
+    errors.push(`${field}.clientId is required`);
+    return null;
+  }
+  let tools: 'all' | string[] | undefined;
+  if (rec.tools === 'all') tools = 'all';
+  else if (rec.tools !== undefined) {
+    const list = stringList(rec.tools, `${field}.tools`, errors, {
+      pattern: TOOL_PATTERN,
+      max: 128,
+    });
+    if (list.length) tools = list;
+  }
+  const capabilities = stringList(rec.capabilities, `${field}.capabilities`, errors, {
+    max: 32,
+  });
+  return {
+    clientId,
+    ...(tools ? { tools } : {}),
+    ...(capabilities.length ? { capabilities } : {}),
+    ...(str(rec.reason) ? { reason: str(rec.reason) } : {}),
+  };
+}
+
+function appList(
+  raw: unknown,
+  field: string,
+  errors: string[],
+): CanvasAppDependency[] | null {
+  if (raw === undefined) return null;
+  if (!Array.isArray(raw)) {
+    errors.push(`${field} must be an array`);
+    return null;
+  }
+  if (raw.length > MAX_APPS) errors.push(`${field} must have at most ${MAX_APPS} entries`);
+  const out: CanvasAppDependency[] = [];
+  raw.slice(0, MAX_APPS).forEach((entry, index) => {
+    const dep = appDependency(entry, `${field}[${index}]`, errors);
+    if (dep) out.push(dep);
+  });
+  return out.length ? out : null;
+}
+
+function parseApps(
+  raw: unknown,
+  errors: string[],
+): CanvasAppPermissions | null {
+  if (raw === undefined) return null;
+  const rec = record(raw);
+  if (!rec) {
+    errors.push('permissions.apps must be an object');
+    return null;
+  }
+  const required = appList(rec.required, 'permissions.apps.required', errors) ?? undefined;
+  const optional = appList(rec.optional, 'permissions.apps.optional', errors) ?? undefined;
+  if (!required && !optional) return null;
+  return {
+    ...(required ? { required } : {}),
+    ...(optional ? { optional } : {}),
+  };
 }
 
 /** Parse and validate a manifest object. */
@@ -256,6 +364,9 @@ export function parseCanvasManifest(raw: unknown): CanvasManifestParseResult {
 
   if (errors.length) return { ok: false, errors };
 
+  const apps = parseApps(permissions.apps, errors);
+  if (errors.length) return { ok: false, errors };
+
   const manifest: NexusCanvasManifest = {
     version: 1,
     name: name!,
@@ -284,6 +395,7 @@ export function parseCanvasManifest(raw: unknown): CanvasManifestParseResult {
             ...(http.length ? { http } : {}),
             ...(clientEvents.length ? { clientEvents } : {}),
             ...(libs.length ? { libs } : {}),
+            ...(apps ? { apps } : {}),
           },
         }
       : {}),
@@ -306,7 +418,72 @@ export function describeCanvasPermissions(
     })),
     clientEvents: (manifest.permissions?.clientEvents ?? []).map((row) => row.type),
     libs: [...(manifest.permissions?.libs ?? [])],
+    apps: {
+      required: [...(manifest.permissions?.apps?.required ?? [])],
+      optional: [...(manifest.permissions?.apps?.optional ?? [])],
+    },
   };
+}
+
+function matchesTool(patterns: string[], tool: string): boolean {
+  return patterns.some((pattern) => {
+    if (pattern === tool) return true;
+    return pattern.endsWith('*') && tool.startsWith(pattern.slice(0, -1));
+  });
+}
+
+/**
+ * Validate the canvas' Nexus app dependencies against the apps installed for the
+ * caller. Never throws and never blocks the canvas: the viewer shows the gaps and
+ * logs them; only the affected calls fail.
+ */
+export function validateCanvasAppDependencies(
+  manifest: NexusCanvasManifest,
+  installed: InstalledCanvasApp[],
+): { ok: boolean; gaps: CanvasAppDependencyGap[] } {
+  const byId = new Map(installed.map((app) => [app.clientId, app]));
+  const dependencies = [
+    ...(manifest.permissions?.apps?.required ?? []),
+    ...(manifest.permissions?.apps?.optional ?? []),
+  ];
+  const gaps: CanvasAppDependencyGap[] = [];
+
+  for (const dep of dependencies) {
+    const app = byId.get(dep.clientId);
+    const name = app?.name || dep.clientId;
+    if (!app) {
+      gaps.push({
+        clientId: dep.clientId,
+        kind: 'app',
+        message: `Nexus app ${name} is not installed for this identity`,
+      });
+      continue;
+    }
+    if (dep.tools && dep.tools !== 'all' && app.toolExposure !== 'all') {
+      for (const tool of dep.tools) {
+        if (!matchesTool(app.tools ?? [], tool)) {
+          gaps.push({
+            clientId: dep.clientId,
+            kind: 'tool',
+            name: app.name,
+            message: `${name} does not expose ${tool}`,
+          });
+        }
+      }
+    }
+    for (const capability of dep.capabilities ?? []) {
+      if (!(app.capabilities ?? []).includes(capability)) {
+        gaps.push({
+          clientId: dep.clientId,
+          kind: 'capability',
+          name: app.name,
+          message: `${name} does not declare the ${capability} capability`,
+        });
+      }
+    }
+  }
+
+  return { ok: gaps.length === 0, gaps };
 }
 
 function matchesPattern(pattern: string, command: string): boolean {
