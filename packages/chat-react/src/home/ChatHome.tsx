@@ -129,6 +129,12 @@ export type ChatHomeProps = {
   }) => void;
   /** Create a canvas from the Workspaces applet (host shows the dialog). */
   onCreateCanvas?: () => void;
+  /** Per-applet quick actions rendered in the card header. */
+  appletActions?: (input: { widgetId: string; variant?: string }) => Array<{
+    id: string;
+    label: string;
+    onClick: () => void;
+  }>;
   /** Open the portal app browser ("Install more" in the Apps applet). */
   onOpenApps?: () => void;
   /** "Show all" for a widget (e.g. open the shell's Notifications view). */
@@ -234,6 +240,7 @@ export function ChatHome({
   onOpenWorkspace,
   onOpenCanvas,
   onCreateCanvas,
+  appletActions,
   onOpenApps,
   onOpenWidget,
   onActionPerformed,
@@ -505,17 +512,28 @@ export function ChatHome({
                     ) : null}
                   </div>
                 ) : null}
-                {def.id === 'workspaces' && onCreateCanvas ? (
-                  <button
-                    type="button"
-                    className="nexus-chat-home__iconbtn"
-                    title={label('home.workspaces.create')}
-                    aria-label={label('home.workspaces.create')}
-                    onClick={onCreateCanvas}
-                  >
-                    <span aria-hidden="true">＋</span>
-                  </button>
-                ) : null}
+                {(() => {
+                  const actions =
+                    appletActions?.({ widgetId: def.id, variant: activeVariant }) ??
+                    (def.id === 'workspaces' && onCreateCanvas
+                      ? [{ id: 'create', label: label('home.workspaces.create'), onClick: onCreateCanvas }]
+                      : []);
+                  if (!actions.length) return null;
+                  return (
+                    <div className="nexus-chat-home__card-actions">
+                      {actions.map((action) => (
+                        <button
+                          key={action.id}
+                          type="button"
+                          className="nexus-chat-home__variant"
+                          onClick={action.onClick}
+                        >
+                          {action.label}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
                 {def.variants?.length ? (
                   <div className="nexus-chat-home__variants" role="tablist">
                     {def.variants.map((variant) => (
@@ -548,7 +566,6 @@ export function ChatHome({
                 }}
                 onOpenWorkspace={onOpenWorkspace}
                 onOpenCanvas={onOpenCanvas}
-                onCreateCanvas={onCreateCanvas}
                 onOpenApps={onOpenApps}
                 onReview={(next) => {
                   setReviewError(null);
@@ -635,7 +652,6 @@ function HomeCardBody({
   onReview,
   onOpenWorkspace,
   onOpenCanvas,
-  onCreateCanvas,
   onOpenApps,
   onOpenUrl,
   onInstallApp,
@@ -749,11 +765,6 @@ function HomeCardBody({
     return (
       <>
         <p className="nexus-chat-home__muted">{label('home.empty')}</p>
-        {def.id === 'workspaces' && state?.variant === 'canvases' && onCreateCanvas ? (
-          <button type="button" className="nexus-chat__btn" onClick={onCreateCanvas}>
-            {label('home.workspaces.create')}
-          </button>
-        ) : null}
         {footer}
         {def.id === 'apps' && onOpenApps ? (
           <div className="nexus-chat-home__footer">

@@ -104,6 +104,11 @@ export type ChatHomeProps = Record<string, unknown> & {
     mimeType?: string;
   }) => void;
   onCreateCanvas?: () => void;
+  appletActions?: (input: { widgetId: string; variant?: string }) => Array<{
+    id: string;
+    label: string;
+    onClick: () => void;
+  }>;
   onOpenApps?: () => void;
   onOpenWidget?: (widgetId: string) => void;
   onActionPerformed?: (widgetId: string, actionId: string) => void;
