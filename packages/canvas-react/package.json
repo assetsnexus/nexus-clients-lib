@@ -1,6 +1,6 @@
 {
   "name": "@nexus/canvas-react",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "React viewer for @nexus/canvas: markdown + sandboxed mini-app canvases with manifest disclosure and a scoped error console",
   "license": "UNLICENSED",
   "publishConfig": {
