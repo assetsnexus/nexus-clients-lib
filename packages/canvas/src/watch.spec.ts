@@ -62,4 +62,28 @@ describe('createCanvasWatcher', () => {
     expect(changed).toEqual([4]);
     watcher.stop();
   });
+
+  it('uses a push transport instead of polling when supplied', () => {
+    const c = client([1]);
+    const changed: number[] = [];
+    let fire: any = null;
+    const off = vi.fn();
+    const watcher = createCanvasWatcher(
+      c,
+      {
+        fileId: 'f1',
+        transport: ({ onChanged }) => {
+          fire = onChanged;
+          return off;
+        },
+      },
+      (snapshot) => changed.push(snapshot.revisionNo),
+    );
+    watcher.start();
+    fire?.({ revisionNo: 9 });
+    expect(changed).toEqual([9]);
+    watcher.stop();
+    expect(off).toHaveBeenCalled();
+    expect(c.calls).not.toContain('anx.storage.file.read-text');
+  });
 });

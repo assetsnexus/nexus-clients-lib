@@ -19,6 +19,16 @@ export type CanvasWatcher = {
   snapshot(): CanvasWatchSnapshot | null;
 };
 
+/**
+ * Optional push transport (e.g. an `anx:canvas:<fileId>` WebSocket). When
+ * supplied, the watcher does not poll; the transport calls `onChanged`.
+ */
+export type CanvasWatchTransport = (input: {
+  fileId: string;
+  onChanged: (snapshot: CanvasWatchSnapshot) => void;
+  onError?: (error: unknown) => void;
+}) => () => void;
+
 function unwrap(result: unknown): Record<string, unknown> | null {
   const rec = result && typeof result === 'object' ? (result as Record<string, unknown>) : null;
   if (!rec) return null;
@@ -34,6 +44,8 @@ export function createCanvasWatcher(
     intervalMs?: number;
     /** Baseline from the loaded document; a change already on the server fires. */
     initial?: CanvasWatchSnapshot | null;
+    /** Prefer a push transport; polling is the fallback when omitted. */
+    transport?: CanvasWatchTransport;
   },
   onChanged: (snapshot: CanvasWatchSnapshot) => void,
 ): CanvasWatcher {
@@ -42,6 +54,7 @@ export function createCanvasWatcher(
   let running = false;
   let inFlight = false;
   let last: CanvasWatchSnapshot | null = input.initial ?? null;
+  let unsubscribeTransport: (() => void) | null = null;
 
   async function poll(): Promise<void> {
     if (!running || inFlight) return;
@@ -74,12 +87,25 @@ export function createCanvasWatcher(
       void command
         .send('anx.storage.file.watch', { fileId: input.fileId })
         .catch(() => undefined);
+      if (input.transport) {
+        // Push rail: the host owns the socket; no polling while it is live.
+        unsubscribeTransport = input.transport({
+          fileId: input.fileId,
+          onChanged: (snapshot) => {
+            last = snapshot;
+            onChanged(snapshot);
+          },
+        });
+        return;
+      }
       void poll();
       timer = setInterval(() => void poll(), intervalMs);
     },
     stop() {
       if (!running) return;
       running = false;
+      unsubscribeTransport?.();
+      unsubscribeTransport = null;
       if (timer) clearInterval(timer);
       timer = null;
       void command
