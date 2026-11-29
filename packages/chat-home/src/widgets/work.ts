@@ -1,4 +1,8 @@
-import type { HomeWidgetDefinition, HomeWidgetLoadResult } from '../contracts.js';
+import type {
+  HomeWidgetContext,
+  HomeWidgetDefinition,
+  HomeWidgetLoadResult,
+} from '../contracts.js';
 import { asRecord, firstStr, iso, listFrom, str, unwrapCommandResult } from '../command.js';
 import {
   appletIdentities,
@@ -25,6 +29,9 @@ export type HomeWorkItem = {
   /** Identity (private context / org membership) the row came from. */
   identityKey?: string;
   identityLabel?: string;
+  /** Object-rail provenance: which provider/app the row came from. */
+  source?: string;
+  providerId?: string;
 };
 
 export const WORK_VARIANTS = [
@@ -46,7 +53,7 @@ function deepLinkOf(rec: Record<string, unknown>): string | undefined {
 function taskOf(raw: unknown): HomeWorkItem | null {
   const rec = asRecord(raw);
   const id = firstStr(rec.id, rec._id, rec.taskId);
-  const title = firstStr(rec.title);
+  const title = firstStr(rec.title, rec.label);
   if (!id || !title) return null;
   return {
     id,
@@ -58,13 +65,15 @@ function taskOf(raw: unknown): HomeWorkItem | null {
     dueAt: iso(rec.dueDate),
     updatedAt: iso(rec.updatedAt),
     deepLink: deepLinkOf(rec),
+    source: str(rec.source),
+    providerId: str(rec.providerId),
   };
 }
 
 function noteOf(raw: unknown): HomeWorkItem | null {
   const rec = asRecord(raw);
   const id = firstStr(rec.id, rec._id, rec.noteId);
-  const title = firstStr(rec.title);
+  const title = firstStr(rec.title, rec.label);
   if (!id || !title) return null;
   const body = str(rec.body);
   return {
@@ -74,6 +83,8 @@ function noteOf(raw: unknown): HomeWorkItem | null {
     subtitle: body ? body.slice(0, 160) : undefined,
     updatedAt: iso(rec.updatedAt),
     deepLink: deepLinkOf(rec),
+    source: str(rec.source),
+    providerId: str(rec.providerId),
   };
 }
 
@@ -98,6 +109,46 @@ function crmOf(raw: unknown): HomeWorkItem | null {
 
 function withIdentity(item: HomeWorkItem, identity: HomeIdentityRef): HomeWorkItem {
   return { ...item, identityKey: identity.key, identityLabel: identity.label };
+}
+
+const OBJECT_TYPE: Record<'tasks' | 'notes', string> = {
+  tasks: 'generic:task',
+  notes: 'generic:note',
+};
+const NATIVE_COMMAND: Record<'tasks' | 'notes', string> = {
+  tasks: 'anx.tasks.list',
+  notes: 'anx.notes.list',
+};
+
+/**
+ * Prefer the generic object rail so tasks/notes from installed apps (xcamp,
+ * DIY Nexus, …) appear alongside Nexus-native rows. Fall back to the native
+ * command when the region does not serve `anx.objects.list` yet.
+ */
+async function loadWorkRows(
+  ctx: HomeWidgetContext,
+  identity: HomeIdentityRef,
+  variant: 'tasks' | 'notes',
+  limit: number,
+): Promise<unknown[]> {
+  try {
+    const payload = unwrapCommandResult(
+      await sendAsIdentity(ctx, identity, 'anx.objects.list', {
+        type: OBJECT_TYPE[variant],
+        limit,
+      }),
+    );
+    // A successful object-rail response is authoritative, even when empty.
+    return listFrom(payload);
+  } catch {
+    const payload = unwrapCommandResult(
+      await sendAsIdentity(ctx, identity, NATIVE_COMMAND[variant], {
+        ...(identity.orgId ? { orgId: identity.orgId } : {}),
+        limit,
+      }),
+    );
+    return listFrom(payload);
+  }
 }
 
 function orgGap(kind: HomeWorkVariant): HomeWidgetLoadResult<HomeWorkItem[]> {
@@ -129,10 +180,8 @@ export const workWidget: HomeWidgetDefinition<HomeWorkItem[]> = {
     if (variant === 'notes') {
       const identities = appletIdentities(ctx, 'all');
       const out = await fanOutIdentities(identities, async (identity) => {
-        const payload = unwrapCommandResult(
-          await sendAsIdentity(ctx, identity, 'anx.notes.list', { limit: 6 }),
-        );
-        return listFrom(payload)
+        const rows = await loadWorkRows(ctx, identity, 'notes', 6);
+        return rows
           .map(noteOf)
           .filter((item): item is HomeWorkItem => item !== null)
           .map((item) => withIdentity(item, identity));
@@ -150,16 +199,22 @@ export const workWidget: HomeWidgetDefinition<HomeWorkItem[]> = {
     const identities = appletIdentities(ctx, 'org');
     if (!identities.length) return orgGap(variant);
 
-    const command = variant === 'crm' ? 'anx.crm.interaction.recent' : 'anx.tasks.list';
     const out = await fanOutIdentities(identities, async (identity) => {
-      const payload = unwrapCommandResult(
-        await sendAsIdentity(ctx, identity, command, {
-          ...(identity.orgId ? { orgId: identity.orgId } : {}),
-          limit: 6,
-        }),
-      );
-      return listFrom(payload)
-        .map(variant === 'crm' ? crmOf : taskOf)
+      if (variant === 'crm') {
+        const payload = unwrapCommandResult(
+          await sendAsIdentity(ctx, identity, 'anx.crm.interaction.recent', {
+            ...(identity.orgId ? { orgId: identity.orgId } : {}),
+            limit: 6,
+          }),
+        );
+        return listFrom(payload)
+          .map(crmOf)
+          .filter((item): item is HomeWorkItem => item !== null)
+          .map((item) => withIdentity(item, identity));
+      }
+      const rows = await loadWorkRows(ctx, identity, 'tasks', 6);
+      return rows
+        .map(taskOf)
         .filter((item): item is HomeWorkItem => item !== null)
         .map((item) => withIdentity(item, identity));
     });

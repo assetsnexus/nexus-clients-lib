@@ -76,8 +76,17 @@ describe('multi-identity applets', () => {
       { key: 'u1:private', userId: 'u1' },
       {
         identities: [priv, orgA, orgB],
-        sendAs: async (key: string, command: string) => {
+        sendAs: async (key: string, command: string, payload?: Record<string, unknown>) => {
           calls.push({ key, command });
+          if (command === 'anx.objects.list') {
+            if (payload?.type === 'generic:task') {
+              return ok({ items: [{ id: `task-${key}`, title: `Task ${key}` }] });
+            }
+            if (payload?.type === 'generic:note') {
+              return ok({ items: [{ id: `note-${key}`, title: `Note ${key}` }] });
+            }
+            return ok({ items: [] });
+          }
           if (command === 'anx.tasks.list') {
             return ok({ items: [{ id: `task-${key}`, title: `Task ${key}` }] });
           }
@@ -498,13 +507,51 @@ describe('work widget', () => {
     const out = await runHomeWidget(
       workWidget,
       ctx({
-        'anx.tasks.list': () =>
+        'anx.objects.list': () =>
           ok({ items: [{ id: 't1', title: 'Follow up', status: 'todo', dueDate: '2026-02-01' }] }),
       }),
       { variant: 'tasks' },
     );
     expect(out.status).toBe('ok');
     expect(out.data?.[0]).toMatchObject({ id: 't1', kind: 'task', title: 'Follow up', status: 'todo' });
+  });
+
+  it('surfaces app-provided tasks from the object rail', async () => {
+    const out = await runHomeWidget(
+      workWidget,
+      ctx({
+        'anx.objects.list': () =>
+          ok({
+            items: [
+              { id: 'x1', label: 'Xcamp task', source: 'app', providerId: 'xcamp' },
+            ],
+          }),
+      }),
+      { variant: 'tasks' },
+    );
+    expect(out.status).toBe('ok');
+    expect(out.data?.[0]).toMatchObject({
+      id: 'x1',
+      kind: 'task',
+      title: 'Xcamp task',
+      source: 'app',
+      providerId: 'xcamp',
+    });
+  });
+
+  it('falls back to the native command when the object rail is unavailable', async () => {
+    const out = await runHomeWidget(
+      workWidget,
+      ctx({
+        'anx.objects.list': () => {
+          throw new Error('COMMAND_NOT_FOUND');
+        },
+        'anx.tasks.list': () => ok({ items: [{ id: 't1', title: 'Native task' }] }),
+      }),
+      { variant: 'tasks' },
+    );
+    expect(out.status).toBe('ok');
+    expect(out.data?.[0]).toMatchObject({ id: 't1', title: 'Native task' });
   });
 
   it('asks for org context instead of erroring without an org', async () => {
@@ -519,7 +566,10 @@ describe('work widget', () => {
     const out = await runHomeWidget(
       workWidget,
       ctx(
-        { 'anx.notes.list': () => ok({ items: [{ id: 'n1', title: 'Idea', body: 'A note body' }] }) },
+        {
+          'anx.objects.list': () =>
+            ok({ items: [{ id: 'n1', title: 'Idea', body: 'A note body' }] }),
+        },
         { orgId: undefined },
       ),
       { variant: 'notes' },
