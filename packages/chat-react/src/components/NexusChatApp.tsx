@@ -32,6 +32,8 @@ import {
   modelSupportsSttStream,
   registerChatPromptForwarder,
   chatPromptToPrefillMessage,
+  buildSurfacePageTools,
+  subscribeSurfaceBindings,
 } from '@nexus/chat-core';
 import { applyThemeToElement } from '../theme.js';
 import type { NexusChatTheme } from '../theme.js';
@@ -55,6 +57,7 @@ import { useOutgoingQueue } from '../hooks/useOutgoingQueue.js';
 import { useVoiceActivity } from '../hooks/useVoiceActivity.js';
 import { voiceActivityStore } from '@nexus/chat-core';
 import { applyPrefillComposer } from '../bridge/applyPrefillComposer.js';
+import { mergePageToolSources } from '../page-tools/merge-page-tools.js';
 import {
   createHostBridge,
   type HostBridge,
@@ -283,6 +286,8 @@ export type NexusChatAppProps = {
    * changes, without rebuilding the controller.
    */
   pageTools?: PageToolSource | null;
+  /** Confirm persisting live client-surface changes (surface_save). */
+  confirmSurfaceSave?: (label: string) => Promise<boolean> | boolean;
   /**
    * How the data-access card submits a decision.
    * - `command` (default): `anx.security.data-access.respond` directly. This is
@@ -458,6 +463,7 @@ export function NexusChatApp({
   tools: toolsProp,
   clientTools: clientToolsProp = null,
   pageTools: pageToolsProp = null,
+  confirmSurfaceSave,
   dataAccessTransport = 'command',
   openQuestion = null,
   activePlan = null,
@@ -517,6 +523,26 @@ export function NexusChatApp({
   clientToolsPropRef.current = clientToolsProp;
   const pageToolsPropRef = useRef(pageToolsProp);
   pageToolsPropRef.current = pageToolsProp;
+  const confirmSurfaceSaveRef = useRef(confirmSurfaceSave);
+  confirmSurfaceSaveRef.current = confirmSurfaceSave;
+  /** Bumps when a live client surface registers/updates so page tools refresh. */
+  const [surfaceVersion, setSurfaceVersion] = useState(0);
+  const surfaceToolsRef = useRef<ReturnType<typeof buildSurfacePageTools> | null>(null);
+  if (!surfaceToolsRef.current) {
+    surfaceToolsRef.current = buildSurfacePageTools({
+      confirmSave: (binding) => {
+        const confirmFn = confirmSurfaceSaveRef.current;
+        if (confirmFn) return confirmFn(binding.label);
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+          return window.confirm(`Save changes to “${binding.label}”?`);
+        }
+        return true;
+      },
+    });
+  }
+  useEffect(() => {
+    return subscribeSurfaceBindings(() => setSurfaceVersion((version) => version + 1));
+  }, []);
   const modelPickerFilterRef = useRef(modelPickerFilter);
   modelPickerFilterRef.current = modelPickerFilter;
   const lockedAgent = useMemo(() => {
@@ -635,8 +661,11 @@ export function NexusChatApp({
 
   // Swap page tools on a route change without rebuilding the controller.
   useEffect(() => {
-    applyPageToolsProp(chat, pageToolsPropRef.current ?? null);
-  }, [chat, pageToolsProp]);
+    applyPageToolsProp(
+      chat,
+      mergePageToolSources(pageToolsPropRef.current ?? null, surfaceToolsRef.current),
+    );
+  }, [chat, pageToolsProp, surfaceVersion]);
 
   // Re-register standing tools when the prop changes (a rebuilt controller
   // already received them through `tools` above).

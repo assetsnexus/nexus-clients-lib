@@ -1069,6 +1069,17 @@ function HomeCardBody({
           const actions = actionsFor(item);
           const onActivate = () => {
             if (isRecentFiles) {
+              // Canvas documents open in the canvas viewer when the host wires it;
+              // every other file opens in the file viewer / explorer.
+              if (text(item.kind) === 'canvas' && onOpenCanvas) {
+                onOpenCanvas({
+                  fileId: text(item.fileId) || id,
+                  workspaceId: text(item.workspaceId),
+                  name: text(item.name) || title,
+                  mimeType: text(item.contentType),
+                });
+                return;
+              }
               const url = text(item.url);
               openFile({
                 id,
@@ -1122,11 +1133,7 @@ function HomeCardBody({
   );
 }
 
-/**
- * Image that degrades to its fallback when the URL is missing or fails to load.
- * Kept local so a broken remote logo never renders a broken-image glyph in the
- * applets (SafeImage was unintentionally dropped by an earlier revert).
- */
+/** Image that degrades to its fallback when the URL is missing or fails to load. */
 function SafeImage({
   src,
   alt,

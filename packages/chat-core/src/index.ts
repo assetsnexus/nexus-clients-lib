@@ -63,6 +63,24 @@ export {
   type ChatPromptTarget,
   type ChatPromptForwarder,
 } from './prompt-forward.js';
+export {
+  registerSurfaceBinding,
+  updateSurfaceBinding,
+  clearSurfaceBinding,
+  listSurfaceBindings,
+  getSurfaceBinding,
+  subscribeSurfaceBindings,
+  resetSurfaceBindingsForTests,
+  surfaceBindingContextNote,
+  buildSurfacePageTools,
+  SURFACE_SAVE_TOOL,
+  SURFACE_DISCARD_TOOL,
+  SURFACE_LIST_TOOL,
+  type SurfaceBinding,
+  type SurfaceToolSchema,
+  type SurfacePageToolSource,
+  type SurfaceSaveResult,
+} from './surface-binding.js';
 import { StreamEndpointResolver } from './stream/stream-endpoint-resolver.js';
 import {
   LiveAttachSession,

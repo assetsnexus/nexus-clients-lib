@@ -23,6 +23,8 @@ export type HomeFileSource = 'storage' | 'workspace' | 'data_room';
 export type HomeRecentFileItem = {
   id: string;
   name: string;
+  /** `canvas` rows open in the canvas viewer; others in the host file viewer. */
+  kind?: 'canvas' | 'file';
   module?: string;
   contentType?: string;
   sizeBytes?: number;
@@ -50,6 +52,7 @@ function toItem(raw: unknown): HomeRecentFileItem | null {
   return {
     id,
     name,
+    kind: /\.canvas\.md$/i.test(name) ? 'canvas' : 'file',
     module: firstStr(rec.module),
     contentType: firstStr(rec.contentType, rec.mimeType),
     sizeBytes: num(rec.sizeBytes),

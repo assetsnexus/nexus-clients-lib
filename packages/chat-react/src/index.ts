@@ -18,6 +18,18 @@ export {
   type ChatPromptRequest,
   type ChatPromptTarget,
 } from '@nexus/chat-core';
+export {
+  registerSurfaceBinding,
+  updateSurfaceBinding,
+  clearSurfaceBinding,
+  listSurfaceBindings,
+  surfaceBindingContextNote,
+  buildSurfacePageTools,
+  SURFACE_SAVE_TOOL,
+  type SurfaceBinding,
+  type SurfaceToolSchema,
+} from '@nexus/chat-core';
+export { mergePageToolSources } from './page-tools/merge-page-tools.js';
 export { NexusChatWidgetShell } from './components/NexusChatWidgetShell.js';
 export type {
   NexusChatWidgetShellProps,

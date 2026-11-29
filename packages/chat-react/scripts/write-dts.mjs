@@ -40,6 +40,7 @@ export type NexusChatAppProps = Record<string, unknown> & {
   }>;
   /** Page tools for the open screen; swapped with the setPageTools controller method. */
   pageTools?: import('@nexus/chat-core').PageToolSource | null;
+  confirmSurfaceSave?: (label: string) => Promise<boolean> | boolean;
   /** Home dashboard layout (widget order / hidden ids). */
   homeLayout?: import('@nexus/chat-home').HomeLayoutConfig;
   /** Extra home applets (e.g. a Nexus app's own tools). */
@@ -144,6 +145,22 @@ export declare function hasChatPromptForwarder(): boolean;
 export declare function registerChatPromptForwarder(
   next: ((request: import('@nexus/chat-core').ChatPromptRequest) => void | Promise<void>) | null,
 ): () => void;
+
+export type SurfaceBinding = import('@nexus/chat-core').SurfaceBinding;
+export type SurfaceToolSchema = import('@nexus/chat-core').SurfaceToolSchema;
+export declare const SURFACE_SAVE_TOOL: string;
+export declare function registerSurfaceBinding(binding: import('@nexus/chat-core').SurfaceBinding): () => void;
+export declare function updateSurfaceBinding(id: string, patch: Partial<import('@nexus/chat-core').SurfaceBinding>): void;
+export declare function clearSurfaceBinding(id: string): void;
+export declare function listSurfaceBindings(): import('@nexus/chat-core').SurfaceBinding[];
+export declare function surfaceBindingContextNote(list?: import('@nexus/chat-core').SurfaceBinding[]): string;
+export declare function buildSurfacePageTools(options?: {
+  bindings?: () => import('@nexus/chat-core').SurfaceBinding[];
+  confirmSave?: (binding: import('@nexus/chat-core').SurfaceBinding) => Promise<boolean> | boolean;
+}): import('@nexus/chat-core').PageToolSource;
+export declare function mergePageToolSources(
+  ...sources: Array<import('@nexus/chat-core').PageToolSource | null | undefined>
+): import('@nexus/chat-core').PageToolSource | null;
 export type NexusChatWidgetMode = 'floating' | 'split';
 export type NexusChatWidgetShellProps = NexusChatAppProps & {
   title?: string;
