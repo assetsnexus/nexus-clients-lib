@@ -418,6 +418,72 @@ describe('probeSpeakSetup (capability pre-flight)', () => {
     expect(probe).toMatchObject({ ready: true, modelId: 'tts-sub', source: 'subscription' });
   });
 
+  it('prefers GPT Audio mini over an earlier-listed TTS model', async () => {
+    vi.mocked(listAudioModels).mockResolvedValue([
+      {
+        id: 'chatterbox',
+        displayName: 'Chatterbox TTS',
+        modality: 'tts',
+        modalities: ['tts'],
+        modalityTransport: null,
+        capabilities: [],
+        runnable: true,
+        externalModelId: 'edge/chatterbox-tts',
+        dataPolicyBadges: [],
+      },
+      {
+        id: 'gpt-audio-mini',
+        displayName: 'GPT Audio mini',
+        modality: 'tts',
+        modalities: ['stt', 'tts'],
+        modalityTransport: null,
+        capabilities: [],
+        runnable: true,
+        externalModelId: 'openai/gpt-audio-mini',
+        dataPolicyBadges: [],
+      },
+    ]);
+    const send = vi.fn(async () => ({
+      ok: true,
+      data: { agentId: 'a1', effectiveTtsModelId: null },
+    }));
+    const probe = await probeSpeakSetup({ send }, { agentId: 'a1' });
+    expect(probe).toMatchObject({ ready: true, modelId: 'gpt-audio-mini', source: 'subscription' });
+  });
+
+  it('prefers Fish when GPT Audio is not available', async () => {
+    vi.mocked(listAudioModels).mockResolvedValue([
+      {
+        id: 'chatterbox',
+        displayName: 'Chatterbox TTS',
+        modality: 'tts',
+        modalities: ['tts'],
+        modalityTransport: null,
+        capabilities: [],
+        runnable: true,
+        externalModelId: 'edge/chatterbox-tts',
+        dataPolicyBadges: [],
+      },
+      {
+        id: 'fish-tts',
+        displayName: 'Fish Audio',
+        modality: 'tts',
+        modalities: ['tts'],
+        modalityTransport: null,
+        capabilities: [],
+        runnable: true,
+        externalModelId: 'fish_audio/tts',
+        dataPolicyBadges: [],
+      },
+    ]);
+    const send = vi.fn(async () => ({
+      ok: true,
+      data: { agentId: 'a1', effectiveTtsModelId: null },
+    }));
+    const probe = await probeSpeakSetup({ send }, { agentId: 'a1' });
+    expect(probe).toMatchObject({ ready: true, modelId: 'fish-tts', source: 'subscription' });
+  });
+
   it('skips the lookup entirely when there is no agent (fallback only)', async () => {
     const send = vi.fn(async () => ({ ok: true }));
     const probe = await probeSpeakSetup({ send }, { agentId: null, fallbackModelId: 'm1' });
