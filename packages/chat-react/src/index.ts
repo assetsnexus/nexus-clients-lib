@@ -2,6 +2,7 @@ import './styles.css';
 
 export { NexusChatApp } from './components/NexusChatApp.js';
 export type { NexusChatAppProps } from './components/NexusChatApp.js';
+export type { NexusAuthGate } from './components/NexusConnectGate.js';
 export { ChatHome } from './home/ChatHome.js';
 export type { ChatHomeProps } from './home/ChatHome.js';
 export { PromptForwardButton } from './components/PromptForwardButton.js';

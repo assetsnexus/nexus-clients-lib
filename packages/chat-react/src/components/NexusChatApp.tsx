@@ -47,6 +47,7 @@ import {
   type HomeWidgetDefinition,
 } from '@nexus/chat-home';
 import { ChatHome } from '../home/ChatHome.js';
+import { NexusConnectGate, type NexusAuthGate } from './NexusConnectGate.js';
 import {
   coreFeaturesFromReact,
   mergeReactFeatures,
@@ -324,6 +325,12 @@ export type NexusChatAppProps = {
   /** Login control for features the host marks as requiring Nexus. Shown while unavailable. */
   nexusLogin?: ReactNode;
   /**
+   * Login-with-Nexus state for this host. When `linked` is false the chat shows a
+   * connect gate instead of empty conversations/home. Hosts inject their own
+   * redirect URLs; without them the SDK logs a warning and shows generic copy.
+   */
+  nexusAuth?: NexusAuthGate;
+  /**
    * Plan Part C5 — read-only "what can my agent do" data (capabilities, tool
    * packs, channels, masked audiences). Omitted => no card. Never grants anything.
    */
@@ -424,6 +431,38 @@ function mapDataAccessInfo(info: unknown): DataAccessPromptModel | null {
 
 const EMPTY_IDENTITIES: ChatIdentitySession[] = [];
 
+/**
+ * A host command client rejects when Nexus has no session for this user (the
+ * portfolio BFF throws `No Nexus session. Sign in with Nexus first.`). Treat
+ * that as "connect Nexus", not as a generic list failure.
+ */
+function isNexusAuthError(error: unknown): boolean {
+  const e = error as { status?: number; code?: string; message?: string } | null;
+  if (e?.status === 401) return true;
+  const code = String(e?.code || '').toUpperCase();
+  if (code === 'NEXUS_REAUTH_REQUIRED' || code === 'NO_STORED_TOKENS' || code === 'UNAUTHORIZED') {
+    return true;
+  }
+  const message = String(e?.message || '').toLowerCase();
+  return (
+    message.includes('nexus session') ||
+    message.includes('sign in with nexus') ||
+    message.includes('login with nexus') ||
+    message.includes('connect nexus') ||
+    message.includes('nexus login') ||
+    message.includes('no nexus') ||
+    message.includes('not authenticated') ||
+    message.includes('unauthorized')
+  );
+}
+
+/** `{ ok: false }` command results (hosts that return instead of throwing). */
+function isNexusAuthFailure(result: unknown): boolean {
+  if (!result || typeof result !== 'object' || !('ok' in result)) return false;
+  const r = result as { ok?: boolean; code?: string; message?: string };
+  return r.ok === false && isNexusAuthError({ code: r.code, message: r.message });
+}
+
 export function NexusChatApp({
   chat: chatProp,
   createOptions,
@@ -481,6 +520,7 @@ export function NexusChatApp({
   fallbackTransport = null,
   nexusUnavailable = false,
   nexusLogin = null,
+  nexusAuth,
   modelPickerFilter,
   permissionSummary = null,
   workingOnLedger,
@@ -787,6 +827,11 @@ export function NexusChatApp({
       setRequestingPermissions(false);
     }
   }, [client, state.permissionDenied, homePortalBaseUrl]);
+  /** Set when a command fails because the user has no Nexus login (fallback when the host omits `nexusAuth`). */
+  const [nexusAuthRequired, setNexusAuthRequired] = useState(false);
+  // A detected Nexus-auth failure wins over a host that still claims `linked`
+  // (e.g. an expired token), so the gate never leaves the user on empty data.
+  const nexusGate = nexusAuthRequired || (nexusAuth ? !nexusAuth.linked : false);
   const [inboxRows, setInboxRows] = useState<InboxRow[]>([]);
   const [inboxLoading, setInboxLoading] = useState(false);
   const [hiddenIdentityKeys, setHiddenIdentityKeys] = useState<string[]>([]);
@@ -934,7 +979,7 @@ export function NexusChatApp({
    * (companion) never shows it.
    */
   const homeEnabled = features.homeDashboard !== false && layout !== 'column';
-  const showHome = homeEnabled && !collapsed && (homeView || (!conversationId && !selectedThread));
+  const showHome = homeEnabled && !collapsed && !nexusGate && (homeView || (!conversationId && !selectedThread));
   const homeMemoryCacheRef = useRef<HomeCache | null>(null);
   const effectiveHomeCache = useMemo<HomeCache>(() => {
     if (homeCache) return homeCache;
@@ -1487,7 +1532,7 @@ export function NexusChatApp({
   }, []);
 
   const reloadLists = useCallback(async () => {
-    if (!chrome.showConversationList) return;
+    if (!chrome.showConversationList || nexusGate) return;
     const listLock = chrome.conversationList === 'drawer' ? lockedAgent : null;
     setListError(null);
     const fanOut = Boolean(identities.length && client);
@@ -1545,6 +1590,7 @@ export function NexusChatApp({
           ),
         );
       } catch (error) {
+        if (isNexusAuthError(error)) setNexusAuthRequired(true);
         setConversationRows([]);
         setInboxRows([]);
         setListError(error instanceof Error ? error.message : 'Could not load conversations');
@@ -1552,13 +1598,34 @@ export function NexusChatApp({
     } finally {
       setInboxLoading(false);
     }
-  }, [chat, chrome.showConversationList, chrome.conversationList, client, identities, hiddenIdentityKeys, lockedAgent?.virtualEmployeeId, inboxArchived]);
+  }, [chat, chrome.showConversationList, chrome.conversationList, client, identities, hiddenIdentityKeys, lockedAgent?.virtualEmployeeId, inboxArchived, nexusGate]);
   reloadListsRef.current = reloadLists;
 
   useEffect(() => {
     if (chrome.conversationList === 'drawer' && !drawerOpen) return;
     void reloadLists();
   }, [reloadLists, chrome.conversationList, drawerOpen]);
+
+  // Fallback when the host does not pass `nexusAuth`: probe one Nexus command so
+  // a mail-only login shows the connect gate instead of empty placeholders.
+  useEffect(() => {
+    if (nexusAuth || !client) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await client.send('anx.communicate.conversations.list', {
+          status: 'active',
+          limit: 1,
+        });
+        if (!cancelled && isNexusAuthFailure(result)) setNexusAuthRequired(true);
+      } catch (error) {
+        if (!cancelled && isNexusAuthError(error)) setNexusAuthRequired(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, nexusAuth]);
 
   useEffect(() => {
     if (!chrome.showContactsTab && chrome.showRoomsTab) setSidebarTab('rooms');
@@ -1911,7 +1978,7 @@ export function NexusChatApp({
   }, [activeContactId, activeInboxId, conversationId]);
 
   useEffect(() => {
-    if (nexusUnavailable) {
+    if (nexusUnavailable || nexusGate) {
       setCatalog([]);
       setCatalogError(null);
       setDefaultModelId(null);
@@ -1971,10 +2038,10 @@ export function NexusChatApp({
     return () => {
       cancelled = true;
     };
-  }, [chat, client, contact?.virtualEmployeeId, nexusUnavailable]);
+  }, [chat, client, contact?.virtualEmployeeId, nexusUnavailable, nexusGate]);
 
   useEffect(() => {
-    if (!client || nexusUnavailable) {
+    if (!client || nexusUnavailable || nexusGate) {
       setAudioModels([]);
       return;
     }
@@ -2000,12 +2067,12 @@ export function NexusChatApp({
     return () => {
       cancelled = true;
     };
-  }, [client, nexusUnavailable]);
+  }, [client, nexusUnavailable, nexusGate]);
 
   useEffect(() => {
-    if (nexusUnavailable) return;
+    if (nexusUnavailable || nexusGate) return;
     chat.observeSubAgents({ conversationId: conversationId || null });
-  }, [chat, conversationId, nexusUnavailable]);
+  }, [chat, conversationId, nexusUnavailable, nexusGate]);
 
   const loadWorkspace = useCallback(async () => {
     if (!client?.send || !conversationId) {
@@ -2261,6 +2328,22 @@ export function NexusChatApp({
     ) : null;
 
   if (layout === 'column') {
+    if (nexusGate) {
+      return (
+        <div
+          ref={rootRef}
+          className={`nexus-chat nexus-chat--column${className ? ` ${className}` : ''}`}
+          lang={locale}
+          data-nexus-layout="column"
+        >
+          <div className="nexus-chat__column-bar">
+            <span />
+            <ContextCostMeters panel={panel} chat={chat} conversationId={conversationId} />
+          </div>
+          <NexusConnectGate auth={nexusAuth} />
+        </div>
+      );
+    }
     return (
       <div
         ref={rootRef}
@@ -2565,7 +2648,9 @@ export function NexusChatApp({
         </div>
       ) : null}
 
-      {showAdmin ? (
+      {nexusGate ? (
+        <NexusConnectGate auth={nexusAuth} />
+      ) : showAdmin ? (
         <AdminRoutes />
       ) : (
         <div className="nexus-chat__shell">
