@@ -736,6 +736,9 @@ export function NexusChatApp({
   const [createRoomOpen, setCreateRoomOpen] = useState(false);
   const [newConversationSaving, setNewConversationSaving] = useState(false);
   const [newConversationError, setNewConversationError] = useState<string | null>(null);
+  /** On-demand permission request from the picker's "Request access" action. */
+  const [requestingPermissions, setRequestingPermissions] = useState(false);
+  const [permissionNotice, setPermissionNotice] = useState<string | null>(null);
   const [roomInvite, setRoomInvite] = useState<{ token: string; expiresAt: string } | null>(null);
   /** Contact ids with an existing DM room, so the DM picker can offer "Resume". */
   const [dmResumableIds, setDmResumableIds] = useState<string[]>([]);
@@ -748,6 +751,47 @@ export function NexusChatApp({
   const [activeTheme, setActiveTheme] = useState(theme);
   const [conversationRows, setConversationRows] = useState<ConversationRow[]>([]);
   const [listError, setListError] = useState<string | null>(null);
+
+  /**
+   * Ask the region for the commands the app's grant is missing (on-demand),
+   * then open the approval page so the user can grant them. The request command
+   * is always allowed for an app identity, so this works even when the list
+   * commands themselves are denied.
+   */
+  const requestMissingPermissions = useCallback(async () => {
+    const denied = state.permissionDenied || [];
+    if (!denied.length || !client) return;
+    setRequestingPermissions(true);
+    setPermissionNotice(null);
+    try {
+      const result = await client.send('anx.permission-grants.requests.create', {
+        items: denied.map((entry) => ({ kind: 'command', commandName: entry.command })),
+      });
+      const data =
+        (result as { responseObject?: { approvalUrl?: string } })?.responseObject ||
+        (result as { approvalUrl?: string });
+      const approvalUrl = typeof data?.approvalUrl === 'string' ? data.approvalUrl : '';
+      const base = String(homePortalBaseUrl || '').replace(/\/+$/, '');
+      const url = approvalUrl
+        ? approvalUrl.startsWith('http')
+          ? approvalUrl
+          : `${base}${approvalUrl}`
+        : '';
+      setPermissionNotice(
+        'Request sent. Approve it in Nexus, then sign in again to pick up the new permission.',
+      );
+      if (url && typeof window !== 'undefined') window.open(url, '_blank', 'noopener');
+    } catch (error) {
+      setPermissionNotice(error instanceof Error ? error.message : 'Could not request access');
+    } finally {
+      setRequestingPermissions(false);
+    }
+  }, [client, state.permissionDenied, homePortalBaseUrl]);
+  /** Set when a command fails because the user has no Nexus login (fallback when the host omits `nexusAuth`). */
+  const [nexusAuthRequired, setNexusAuthRequired] = useState(false);
+  // A detected Nexus-auth failure wins over a host that still claims `linked`
+  // (e.g. an expired token), so the gate never leaves the user on empty data.
+  const nexusGate = nexusAuthRequired || (nexusAuth ? !nexusAuth.linked : false);
   const [inboxRows, setInboxRows] = useState<InboxRow[]>([]);
   const [inboxLoading, setInboxLoading] = useState(false);
   const [hiddenIdentityKeys, setHiddenIdentityKeys] = useState<string[]>([]);
@@ -3072,6 +3116,10 @@ export function NexusChatApp({
         onOpenLast={(contact) => void handleOpenLastConversation(contact)}
         saving={newConversationSaving}
         error={newConversationError}
+        permissionDenied={state.permissionDenied}
+        onRequestPermissions={() => void requestMissingPermissions()}
+        requestingPermissions={requestingPermissions}
+        permissionNotice={permissionNotice}
         onClose={() => setAgentPickerOpen(false)}
         onSelect={(selection) => void handleAgentPickerSelect(selection)}
       />
@@ -3083,6 +3131,10 @@ export function NexusChatApp({
         resumableContactIds={dmResumableIds}
         saving={newConversationSaving}
         error={newConversationError}
+        permissionDenied={state.permissionDenied}
+        onRequestPermissions={() => void requestMissingPermissions()}
+        requestingPermissions={requestingPermissions}
+        permissionNotice={permissionNotice}
         onClose={() => setContactPickerOpen(false)}
         onSelect={(selection) => void handleContactPickerSelect(selection)}
       />

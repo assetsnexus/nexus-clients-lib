@@ -59,6 +59,17 @@ export type ContactPickerOverlayProps = {
   onOpenLast?: (contact: ChatContact) => void;
   saving?: boolean;
   error?: string | null;
+  /**
+   * Commands the app's grant is missing (the chat's `permissionDenied` state).
+   * When the list is empty because of these, the picker explains the gap and
+   * offers a request-access action instead of a bare "No agents found".
+   */
+  permissionDenied?: Array<{ command: string; message: string }> | null;
+  /** Request the missing permissions (on-demand) and open the approval. */
+  onRequestPermissions?: () => void;
+  requestingPermissions?: boolean;
+  /** Result of the request, shown under the warning. */
+  permissionNotice?: string | null;
   onClose: () => void;
   onSelect: (selection: ContactPickerSelection) => void;
 };
@@ -235,6 +246,28 @@ export function ContactPickerOverlay(props: ContactPickerOverlayProps) {
             <p className="nexus-chat__picker-error" role="alert">
               {props.error}
             </p>
+          ) : null}
+          {props.permissionDenied?.length && !resultCount ? (
+            <div className="nexus-chat__picker-permission" role="status">
+              <p>
+                This app needs permission to list{' '}
+                {props.mode === 'agent' ? 'agents' : 'people'}. Grant it in Nexus to start a
+                conversation.
+              </p>
+              {props.onRequestPermissions ? (
+                <button
+                  type="button"
+                  className="nexus-chat__btn"
+                  onClick={props.onRequestPermissions}
+                  disabled={props.requestingPermissions}
+                >
+                  {props.requestingPermissions ? 'Requesting…' : 'Request access'}
+                </button>
+              ) : null}
+              {props.permissionNotice ? (
+                <p className="nexus-chat__picker-permission-note">{props.permissionNotice}</p>
+              ) : null}
+            </div>
           ) : null}
           <ul className="nexus-chat__picker-list" role="listbox">
             {groups.map((group) => (

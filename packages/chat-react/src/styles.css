@@ -3871,6 +3871,29 @@
   color: #f2b8b5;
 }
 
+.nexus-chat__picker-permission {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--nx-chat-border);
+  border-radius: 10px;
+  background: var(--nx-chat-surface);
+  font-size: 12px;
+  color: var(--nx-chat-text);
+}
+.nexus-chat__picker-permission p {
+  margin: 0;
+  line-height: 1.45;
+}
+.nexus-chat__picker-permission .nexus-chat__btn {
+  align-self: flex-start;
+}
+.nexus-chat__picker-permission-note {
+  color: var(--nx-chat-muted);
+}
+
 .nexus-chat__picker-list,
 .nexus-chat__picker-group-list {
   list-style: none;
