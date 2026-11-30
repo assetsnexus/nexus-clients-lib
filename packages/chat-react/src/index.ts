@@ -36,10 +36,11 @@ export {
   chatCommandsFor,
   type ChatCommandCapability,
 } from '@nexus/chat-core';
-export { NexusChatWidgetShell } from './components/NexusChatWidgetShell.js';
+export { NexusChatWidgetShell, readChatShellState } from './components/NexusChatWidgetShell.js';
 export type {
   NexusChatWidgetShellProps,
   NexusChatWidgetMode,
+  ChatShellPersistedState,
 } from './components/NexusChatWidgetShell.js';
 export { ContactList } from './components/ContactList.js';
 export { CachedAvatarImage, isPictureCatalogAsset } from './components/CachedAvatarImage.js';

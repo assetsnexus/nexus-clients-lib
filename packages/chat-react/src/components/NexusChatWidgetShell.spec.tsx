@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { NexusChatWidgetShell, type NexusChatWidgetShellProps } from './NexusChatWidgetShell.js';
+import { NexusChatWidgetShell, readChatShellState, type NexusChatWidgetShellProps } from './NexusChatWidgetShell.js';
 
 // The shell's own behaviour is under test; the chat surface is not.
 vi.mock('./NexusChatApp.js', () => ({ NexusChatApp: () => null }));
@@ -75,5 +75,32 @@ describe('NexusChatWidgetShell', () => {
     const root = container.querySelector('.nexus-chat-widget-shell') as HTMLElement;
     expect(root.style.getPropertyValue('--nx-chat-surface')).toBe('#f7faf7');
     expect(root.style.getPropertyValue('--nx-chat-border')).toBe('#dbe5dd');
+  });
+
+  it('restores the open state across remounts', () => {
+    render({ defaultMode: 'floating' });
+    const fab = container.querySelector('.nexus-chat-widget-shell__fab') as HTMLButtonElement;
+    act(() => fab.click());
+    expect(container.querySelector('.nexus-chat-widget-shell__panel')).not.toBeNull();
+
+    // Simulate a reload: unmount and mount a fresh shell on the same storage key.
+    act(() => root.unmount());
+    root = createRoot(container);
+    render({ defaultMode: 'floating' });
+    expect(container.querySelector('.nexus-chat-widget-shell__panel')).not.toBeNull();
+  });
+
+  it('readChatShellState exposes the persisted open flag', () => {
+    render({ defaultMode: 'floating', storageKey: 'test-shell' });
+    const fab = container.querySelector('.nexus-chat-widget-shell__fab') as HTMLButtonElement;
+    act(() => fab.click());
+    expect(readChatShellState('test-shell').open).toBe(true);
+  });
+
+  it('does not persist the open flag when persistOpen is false', () => {
+    render({ defaultMode: 'floating', storageKey: 'test-shell-2', persistOpen: false });
+    const fab = container.querySelector('.nexus-chat-widget-shell__fab') as HTMLButtonElement;
+    act(() => fab.click());
+    expect(readChatShellState('test-shell-2').open).toBeUndefined();
   });
 });

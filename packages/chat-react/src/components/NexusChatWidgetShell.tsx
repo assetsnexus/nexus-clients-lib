@@ -34,6 +34,13 @@ export type NexusChatWidgetShellProps = Omit<NexusChatAppProps, 'collapsed' | 'c
   /** Controlled open state. Omit to let the shell own it. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /**
+   * Persist the open/closed state in `storageKey` (default true). Mode, floating
+   * layout and dock width are always persisted; this adds the open flag so a
+   * reload restores the window exactly as the user left it. Set false when the
+   * host wants the window to always start closed.
+   */
+  persistOpen?: boolean;
   /** Hide the built-in floating action button (the host renders its own). */
   showFab?: boolean;
   fabPosition?: 'bottom-left' | 'bottom-right';
@@ -42,6 +49,32 @@ export type NexusChatWidgetShellProps = Omit<NexusChatAppProps, 'collapsed' | 'c
 
 type Layout = { x: number; y: number; width: number; height: number };
 type DragKind = 'move' | 'resize' | 'dock';
+
+/** Persisted shell state, shared by the shell and `readChatShellState`. */
+export type ChatShellPersistedState = {
+  open?: boolean;
+  mode?: NexusChatWidgetMode;
+  layout?: Partial<Layout>;
+  dockWidth?: number;
+};
+
+/**
+ * Read the persisted shell state for a host's `storageKey`.
+ *
+ * A host that controls `open` itself (e.g. to open the chat from a button) can
+ * seed its state from this so the window still restores across reloads. The
+ * shell persists the same shape, so this is the single source of truth.
+ */
+export function readChatShellState(storageKey: string): ChatShellPersistedState {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return {};
+    return JSON.parse(raw) as ChatShellPersistedState;
+  } catch {
+    return {};
+  }
+}
 
 const DEFAULTS = {
   width: 760,
@@ -121,13 +154,17 @@ export function NexusChatWidgetShell({
   dockTargetSelector,
   open: openProp,
   onOpenChange,
+  persistOpen = true,
   showFab = true,
   fabPosition = 'bottom-right',
   onModeChange,
   theme,
   ...chatProps
 }: NexusChatWidgetShellProps) {
-  const [openState, setOpenState] = useState(false);
+  const [openState, setOpenState] = useState<boolean>(() => {
+    if (!persistOpen || typeof window === 'undefined') return false;
+    return Boolean(readChatShellState(storageKey).open);
+  });
   const open = openProp ?? openState;
   const [mode, setMode] = useState<'floating' | 'docked'>(() => normalizeMode(defaultMode));
   const [layout, setLayout] = useState<Layout>(() =>
@@ -178,11 +215,13 @@ export function NexusChatWidgetShell({
 
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify({ mode, layout, dockWidth }));
+      const next: ChatShellPersistedState = { mode, layout, dockWidth };
+      if (persistOpen) next.open = open;
+      localStorage.setItem(storageKey, JSON.stringify(next));
     } catch {
       /* ignore quota/privacy-mode errors */
     }
-  }, [storageKey, mode, layout, dockWidth]);
+  }, [storageKey, persistOpen, open, mode, layout, dockWidth]);
 
   // Narrow the page content while docked, and restore it when floating/closed.
   useEffect(() => {

@@ -191,11 +191,20 @@ export type NexusChatWidgetShellProps = NexusChatAppProps & {
   /** Controlled open state. Omit to let the shell own it. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Persist the open/closed state in storageKey (default true). */
+  persistOpen?: boolean;
   /** Hide the built-in FAB (the host renders its own trigger). */
   showFab?: boolean;
   fabPosition?: 'bottom-left' | 'bottom-right';
   onModeChange?: (mode: NexusChatWidgetMode) => void;
 };
+export type ChatShellPersistedState = {
+  open?: boolean;
+  mode?: NexusChatWidgetMode;
+  layout?: { x: number; y: number; width: number; height: number };
+  dockWidth?: number;
+};
+export declare function readChatShellState(storageKey: string): ChatShellPersistedState;
 export declare const NexusChatWidgetShell: ComponentType<NexusChatWidgetShellProps>;
 export declare const ContactList: ComponentType<Record<string, unknown>>;
 export declare const ThreadView: ComponentType<Record<string, unknown>>;
