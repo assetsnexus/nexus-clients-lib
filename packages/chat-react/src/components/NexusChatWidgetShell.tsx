@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NexusChatApp, type NexusChatAppProps } from './NexusChatApp.js';
 
-export type NexusChatWidgetMode = 'floating' | 'split';
+/**
+ * `split` is the legacy name for `docked`; it is accepted and normalised so an
+ * older host keeps working.
+ */
+export type NexusChatWidgetMode = 'floating' | 'docked' | 'split';
 
 export type NexusChatWidgetShellProps = Omit<NexusChatAppProps, 'collapsed' | 'className'> & {
   /** Header label. */
@@ -15,13 +19,28 @@ export type NexusChatWidgetShellProps = Omit<NexusChatAppProps, 'collapsed' | 'c
   minHeight?: number;
   maxWidthRatio?: number;
   maxHeightRatio?: number;
-  /** Split pane width as a fraction of the viewport (0.22–0.7). */
-  splitRatio?: number;
+  /** Docked pane width in px (resizable). */
+  defaultDockWidth?: number;
+  minDockWidth?: number;
+  maxDockWidthRatio?: number;
+  /**
+   * Element to narrow while docked (a CSS selector). The shell sets its
+   * `padding-right` to the dock width and restores it when the chat floats or
+   * closes, so the page content is pushed aside instead of hidden underneath.
+   * A host can also use the `--nexus-chat-dock-width` CSS variable instead.
+   */
+  dockTargetSelector?: string;
+  /** Controlled open state. Omit to let the shell own it. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Hide the built-in floating action button (the host renders its own). */
+  showFab?: boolean;
+  fabPosition?: 'bottom-left' | 'bottom-right';
   onModeChange?: (mode: NexusChatWidgetMode) => void;
 };
 
 type Layout = { x: number; y: number; width: number; height: number };
-type DragKind = 'move' | 'resize' | 'split';
+type DragKind = 'move' | 'resize' | 'dock';
 
 const DEFAULTS = {
   width: 760,
@@ -30,11 +49,17 @@ const DEFAULTS = {
   minHeight: 420,
   maxWidthRatio: 0.94,
   maxHeightRatio: 0.9,
-  splitRatio: 0.5,
+  dockWidth: 420,
+  minDockWidth: 320,
+  maxDockWidthRatio: 0.7,
 };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function normalizeMode(mode: NexusChatWidgetMode | undefined): 'floating' | 'docked' {
+  return mode === 'docked' || mode === 'split' ? 'docked' : 'floating';
 }
 
 function defaultLayout(width: number, height: number, minWidth: number, minHeight: number, maxWidthRatio: number, maxHeightRatio: number): Layout {
@@ -66,10 +91,18 @@ function normalizeLayout(
 }
 
 /**
- * Floating/split chat shell for hosts that do not have their own window
- * manager. Resizable in floating mode, draggable by the header, and a
- * split-screen pane that fills the right edge. Layout and mode persist in
- * localStorage.
+ * Floating / docked chat shell for hosts that do not have their own window
+ * manager.
+ *
+ * - **floating** — a draggable window (header drag) that resizes from the
+ *   bottom-right corner.
+ * - **docked** — a full-height pane on the right edge. It narrows the page
+ *   content (`dockTargetSelector` or `--nexus-chat-dock-width`) instead of
+ *   covering it, and its width is resizable from the left edge.
+ *
+ * Mode, floating layout and dock width persist in localStorage. `open` can be
+ * controlled by the host, and the built-in FAB can be hidden when the host
+ * renders its own trigger.
  */
 export function NexusChatWidgetShell({
   title = 'Nexus chat',
@@ -81,23 +114,44 @@ export function NexusChatWidgetShell({
   minHeight = DEFAULTS.minHeight,
   maxWidthRatio = DEFAULTS.maxWidthRatio,
   maxHeightRatio = DEFAULTS.maxHeightRatio,
-  splitRatio: splitRatioProp = DEFAULTS.splitRatio,
+  defaultDockWidth = DEFAULTS.dockWidth,
+  minDockWidth = DEFAULTS.minDockWidth,
+  maxDockWidthRatio = DEFAULTS.maxDockWidthRatio,
+  dockTargetSelector,
+  open: openProp,
+  onOpenChange,
+  showFab = true,
+  fabPosition = 'bottom-right',
   onModeChange,
   ...chatProps
 }: NexusChatWidgetShellProps) {
-  const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<NexusChatWidgetMode>(defaultMode);
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const [mode, setMode] = useState<'floating' | 'docked'>(() => normalizeMode(defaultMode));
   const [layout, setLayout] = useState<Layout>(() =>
     defaultLayout(defaultWidth, defaultHeight, minWidth, minHeight, maxWidthRatio, maxHeightRatio),
   );
-  const [splitRatio, setSplitRatio] = useState(() => clamp(splitRatioProp, 0.22, 0.7));
+  const [dockWidth, setDockWidth] = useState(() =>
+    clamp(defaultDockWidth, minDockWidth, typeof window === 'undefined' ? defaultDockWidth : window.innerWidth * maxDockWidthRatio),
+  );
   const [dragging, setDragging] = useState<DragKind | null>(null);
   const dragRef = useRef<{
     startX: number;
     startY: number;
     startLayout: Layout;
-    startRatio: number;
+    startDockWidth: number;
   } | null>(null);
+  // The dock target's original padding, captured once so it can be restored.
+  const dockTargetRef = useRef<HTMLElement | null>(null);
+  const dockOriginalPaddingRef = useRef<string>('');
+
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (openProp === undefined) setOpenState(next);
+      onOpenChange?.(next);
+    },
+    [openProp, onOpenChange],
+  );
 
   useEffect(() => {
     try {
@@ -106,30 +160,57 @@ export function NexusChatWidgetShell({
       const parsed = JSON.parse(raw) as {
         mode?: NexusChatWidgetMode;
         layout?: Partial<Layout>;
-        splitRatio?: number;
+        dockWidth?: number;
       };
-      if (parsed.mode === 'floating' || parsed.mode === 'split') setMode(parsed.mode);
+      if (parsed.mode) setMode(normalizeMode(parsed.mode));
       if (parsed.layout) {
         setLayout(normalizeLayout(parsed.layout, minWidth, minHeight, maxWidthRatio, maxHeightRatio));
       }
-      if (typeof parsed.splitRatio === 'number') {
-        setSplitRatio(clamp(parsed.splitRatio, 0.22, 0.7));
+      if (typeof parsed.dockWidth === 'number') {
+        setDockWidth(clamp(parsed.dockWidth, minDockWidth, window.innerWidth * maxDockWidthRatio));
       }
     } catch {
       /* ignore corrupt storage */
     }
-  }, [storageKey, minWidth, minHeight, maxWidthRatio, maxHeightRatio]);
+  }, [storageKey, minWidth, minHeight, maxWidthRatio, maxHeightRatio, minDockWidth, maxDockWidthRatio]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify({ mode, layout, splitRatio }));
+      localStorage.setItem(storageKey, JSON.stringify({ mode, layout, dockWidth }));
     } catch {
       /* ignore quota/privacy-mode errors */
     }
-  }, [storageKey, mode, layout, splitRatio]);
+  }, [storageKey, mode, layout, dockWidth]);
+
+  // Narrow the page content while docked, and restore it when floating/closed.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const active = open && mode === 'docked';
+    if (!active) return;
+    root.style.setProperty('--nexus-chat-dock-width', `${dockWidth}px`);
+    let target: HTMLElement | null = null;
+    if (dockTargetSelector) {
+      target = document.querySelector<HTMLElement>(dockTargetSelector);
+      if (target) {
+        if (!dockTargetRef.current) {
+          dockOriginalPaddingRef.current = target.style.paddingRight;
+          dockTargetRef.current = target;
+        }
+        target.style.paddingRight = `${dockWidth}px`;
+      }
+    }
+    return () => {
+      root.style.removeProperty('--nexus-chat-dock-width');
+      if (target && dockTargetRef.current === target) {
+        target.style.paddingRight = dockOriginalPaddingRef.current;
+        dockTargetRef.current = null;
+      }
+    };
+  }, [open, mode, dockWidth, dockTargetSelector]);
 
   const changeMode = useCallback(
-    (next: NexusChatWidgetMode) => {
+    (next: 'floating' | 'docked') => {
       setMode(next);
       onModeChange?.(next);
     },
@@ -143,11 +224,11 @@ export function NexusChatWidgetShell({
         startX: event.clientX,
         startY: event.clientY,
         startLayout: layout,
-        startRatio: splitRatio,
+        startDockWidth: dockWidth,
       };
       setDragging(kind);
     },
-    [layout, splitRatio],
+    [layout, dockWidth],
   );
 
   useEffect(() => {
@@ -169,8 +250,9 @@ export function NexusChatWidgetShell({
           width: clamp(start.startLayout.width + dx, minWidth, window.innerWidth * maxWidthRatio),
           height: clamp(start.startLayout.height + dy, minHeight, window.innerHeight * maxHeightRatio),
         }));
-      } else if (dragging === 'split') {
-        setSplitRatio(clamp(start.startRatio - dx / window.innerWidth, 0.22, 0.7));
+      } else if (dragging === 'dock') {
+        // Dragging the left edge left widens the dock.
+        setDockWidth(clamp(start.startDockWidth - dx, minDockWidth, window.innerWidth * maxDockWidthRatio));
       }
     };
     const up = () => setDragging(null);
@@ -180,26 +262,26 @@ export function NexusChatWidgetShell({
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
     };
-  }, [dragging, minWidth, minHeight, maxWidthRatio, maxHeightRatio]);
+  }, [dragging, minWidth, minHeight, maxWidthRatio, maxHeightRatio, minDockWidth, maxDockWidthRatio]);
 
   const panelStyle = useMemo<React.CSSProperties>(
-    () =>
-      mode === 'split'
-        ? { width: `${splitRatio * 100}%` }
-        : { left: layout.x, top: layout.y, width: layout.width, height: layout.height },
-    [mode, splitRatio, layout],
+    () => (mode === 'docked' ? { width: dockWidth } : { left: layout.x, top: layout.y, width: layout.width, height: layout.height }),
+    [mode, dockWidth, layout],
   );
 
   return (
-    <div className="nexus-chat-widget-shell" data-mode={mode}>
-      <button
-        className="nexus-chat-widget-shell__fab"
-        type="button"
-        title={open ? 'Close Nexus chat' : 'Nexus chat'}
-        onClick={() => setOpen((value) => !value)}
-      >
-        {open ? '×' : '💬'}
-      </button>
+    <div className="nexus-chat-widget-shell" data-mode={mode} data-open={open ? 'true' : 'false'}>
+      {showFab ? (
+        <button
+          className={`nexus-chat-widget-shell__fab nexus-chat-widget-shell__fab--${fabPosition}`}
+          type="button"
+          title={open ? 'Close Nexus chat' : 'Nexus chat'}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? '×' : '💬'}
+        </button>
+      ) : null}
 
       {open ? (
         <div
@@ -215,12 +297,13 @@ export function NexusChatWidgetShell({
             <strong>{title}</strong>
             <button
               type="button"
-              title={mode === 'split' ? 'Float the chat' : 'Split screen'}
-              onClick={() => changeMode(mode === 'split' ? 'floating' : 'split')}
+              title={mode === 'docked' ? 'Float the chat' : 'Pin the chat to the side'}
+              aria-label={mode === 'docked' ? 'Float the chat' : 'Pin the chat to the side'}
+              onClick={() => changeMode(mode === 'docked' ? 'floating' : 'docked')}
             >
-              {mode === 'split' ? 'Float' : 'Split'}
+              {mode === 'docked' ? 'Float' : 'Pin'}
             </button>
-            <button type="button" title="Close" onClick={() => setOpen(false)}>
+            <button type="button" title="Close" aria-label="Close chat" onClick={() => setOpen(false)}>
               ×
             </button>
           </div>
@@ -237,9 +320,9 @@ export function NexusChatWidgetShell({
             />
           ) : (
             <div
-              className="nexus-chat-widget-shell__split-handle"
-              title="Resize split"
-              onPointerDown={(event) => startDrag('split', event)}
+              className="nexus-chat-widget-shell__dock-handle"
+              title="Resize the dock"
+              onPointerDown={(event) => startDrag('dock', event)}
             />
           )}
         </div>

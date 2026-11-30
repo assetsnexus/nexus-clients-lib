@@ -167,7 +167,7 @@ export declare function buildSurfacePageTools(options?: {
 export declare function mergePageToolSources(
   ...sources: Array<import('@nexus/chat-core').PageToolSource | null | undefined>
 ): import('@nexus/chat-core').PageToolSource | null;
-export type NexusChatWidgetMode = 'floating' | 'split';
+export type NexusChatWidgetMode = 'floating' | 'docked' | 'split';
 export type NexusChatWidgetShellProps = NexusChatAppProps & {
   title?: string;
   storageKey?: string;
@@ -178,7 +178,17 @@ export type NexusChatWidgetShellProps = NexusChatAppProps & {
   minHeight?: number;
   maxWidthRatio?: number;
   maxHeightRatio?: number;
-  splitRatio?: number;
+  defaultDockWidth?: number;
+  minDockWidth?: number;
+  maxDockWidthRatio?: number;
+  /** Element to narrow while docked (CSS selector); restores its padding on float/close. */
+  dockTargetSelector?: string;
+  /** Controlled open state. Omit to let the shell own it. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Hide the built-in FAB (the host renders its own trigger). */
+  showFab?: boolean;
+  fabPosition?: 'bottom-left' | 'bottom-right';
   onModeChange?: (mode: NexusChatWidgetMode) => void;
 };
 export declare const NexusChatWidgetShell: ComponentType<NexusChatWidgetShellProps>;
