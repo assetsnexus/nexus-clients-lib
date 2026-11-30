@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { ContactPickerOverlay } from './ContactPickerOverlay.js';
+import { ContactPickerOverlay, type ContactPickerOverlayProps } from './ContactPickerOverlay.js';
 
 // The optional character-kit peer is not installed for this package's unit tests.
 vi.mock('@nexus/character-kit/asset-cache', () => ({
@@ -28,7 +28,7 @@ afterEach(() => {
 const noop = () => undefined;
 
 function render(props: Record<string, unknown>): void {
-  act(() => root.render(<ContactPickerOverlay {...(props as never)} />));
+  act(() => root.render(<ContactPickerOverlay {...(props as ContactPickerOverlayProps)} />));
 }
 
 function buttonByText(text: string): HTMLButtonElement | undefined {

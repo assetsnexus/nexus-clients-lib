@@ -787,11 +787,6 @@ export function NexusChatApp({
       setRequestingPermissions(false);
     }
   }, [client, state.permissionDenied, homePortalBaseUrl]);
-  /** Set when a command fails because the user has no Nexus login (fallback when the host omits `nexusAuth`). */
-  const [nexusAuthRequired, setNexusAuthRequired] = useState(false);
-  // A detected Nexus-auth failure wins over a host that still claims `linked`
-  // (e.g. an expired token), so the gate never leaves the user on empty data.
-  const nexusGate = nexusAuthRequired || (nexusAuth ? !nexusAuth.linked : false);
   const [inboxRows, setInboxRows] = useState<InboxRow[]>([]);
   const [inboxLoading, setInboxLoading] = useState(false);
   const [hiddenIdentityKeys, setHiddenIdentityKeys] = useState<string[]>([]);
