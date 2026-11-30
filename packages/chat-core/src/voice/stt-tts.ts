@@ -98,15 +98,21 @@ async function blobToBase64(
 }
 
 /** List entitled runnable STT/TTS models (`anx.inference.stt.models.list`). */
-export async function listAudioModels(
+export type AudioModelsResult = {
+  models: AudioModelListItem[];
+  /** Platform default for the requested modality, resolved by the inference side. */
+  defaultModelId: string | null;
+};
+
+export async function listAudioModelsWithDefault(
   client: CommandClient,
   modality: AudioModalityFilter = 'both',
-): Promise<AudioModelListItem[]> {
+): Promise<AudioModelsResult> {
   const result = await client.send('anx.inference.stt.models.list', { modality });
   assertOk(result, 'stt.models.list failed');
   const data = unwrapData(result);
   const rows = Array.isArray(data.models) ? data.models : [];
-  return rows
+  const models = rows
     .map((row) => {
       const r = row && typeof row === 'object' ? (row as Record<string, unknown>) : {};
       const id = String(r.id || r._id || '');
@@ -149,6 +155,16 @@ export async function listAudioModels(
       if (modality === 'both') return true;
       return x.modality === modality || x.modalities.includes(modality);
     });
+  const defaultModelId =
+    typeof data.defaultModelId === 'string' && data.defaultModelId ? data.defaultModelId : null;
+  return { models, defaultModelId };
+}
+
+export async function listAudioModels(
+  client: CommandClient,
+  modality: AudioModalityFilter = 'both',
+): Promise<AudioModelListItem[]> {
+  return (await listAudioModelsWithDefault(client, modality)).models;
 }
 
 export type SttCreateResult = {

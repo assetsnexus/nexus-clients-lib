@@ -469,6 +469,8 @@ export {
 } from './voice/voice-mode.js';
 export {
   listAudioModels,
+  listAudioModelsWithDefault,
+  type AudioModelsResult,
   createSttJob,
   createAndPollStt,
   createLiveSttSession,

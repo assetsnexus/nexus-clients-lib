@@ -10,7 +10,7 @@
  *   1. a contact override (`anx.agents.contact-tts.get` → `ttsModelId`),
  *   2. the agent profile default (`effectiveTtsModelId`),
  *   3. the host's app-default fallback (`fallbackModelId`),
- *   4. the subscription's first runnable TTS model.
+ *   4. the inference-side platform default (`stt.models.list` → `defaultModelId`).
  *
  * Owners of an agent cannot set a model override (the region rejects it — the
  * agent profile is authoritative); the dialog shows the profile default and
@@ -22,7 +22,7 @@ import {
   clearContactTts,
   createAndPollTts,
   getContactTts,
-  listAudioModels,
+  listAudioModelsWithDefault,
   listTtsVoices,
   playAudioUrl,
   setContactTts,
@@ -76,6 +76,8 @@ export function TtsSettingsDialog({
 }: TtsSettingsDialogProps) {
   const [view, setView] = useState<ContactTtsView | null>(null);
   const [models, setModels] = useState<AudioModelListItem[]>([]);
+  /** Platform default TTS model resolved by the inference side. */
+  const [defaultModelId, setDefaultModelId] = useState<string | null>(null);
   const [voices, setVoices] = useState<TtsVoiceListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -110,15 +112,19 @@ export function TtsSettingsDialog({
     setNotice(null);
     void (async () => {
       try {
-        const [contactView, modelList] = await Promise.all([
+        const [contactView, modelResult] = await Promise.all([
           agentId
             ? getContactTts(client!, { agentId, virtualAgentId }).catch(() => null)
             : Promise.resolve(null),
-          listAudioModels(client!, 'tts').catch(() => [] as AudioModelListItem[]),
+          listAudioModelsWithDefault(client!, 'tts').catch(() => ({
+            models: [] as AudioModelListItem[],
+            defaultModelId: null,
+          })),
         ]);
         if (cancelled) return;
         setView(contactView);
-        setModels(modelList);
+        setModels(modelResult.models);
+        setDefaultModelId(modelResult.defaultModelId);
         setModelId(contactView?.ttsModelId ?? '');
         setVoiceId(contactView?.ttsVoicePreset ?? '');
       } catch (err) {
@@ -160,13 +166,8 @@ export function TtsSettingsDialog({
 
   /** The model a test/speak turn would actually use right now. */
   const effectiveModelId = useMemo(
-    () =>
-      modelId ||
-      view?.effectiveTtsModelId ||
-      fallbackModelId ||
-      models.find((m) => m.runnable !== false)?.id ||
-      '',
-    [modelId, view?.effectiveTtsModelId, fallbackModelId, models],
+    () => modelId || view?.effectiveTtsModelId || fallbackModelId || defaultModelId || '',
+    [modelId, view?.effectiveTtsModelId, fallbackModelId, defaultModelId],
   );
   const effectiveVoiceId = useMemo(
     () =>

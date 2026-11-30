@@ -1,8 +1,7 @@
 import {
   createAndPollTts,
-  listAudioModels,
+  listAudioModelsWithDefault,
   playAudioUrl,
-  type AudioModelListItem,
   type TtsPlaybackResult,
 } from './stt-tts.js';
 
@@ -220,32 +219,14 @@ export type SpeakSetupProbe = {
  */
 async function resolveSubscriptionTtsModel(client: CommandClient): Promise<string | null> {
   try {
-    const models = await listAudioModels(client, 'tts');
-    return pickDefaultTtsModel(models);
+    const { models, defaultModelId } = await listAudioModelsWithDefault(client, 'tts');
+    // The inference side owns the platform default (platform config, then the
+    // code default). Fall back to the first runnable model only when it does not
+    // provide one, so an older inference still speaks.
+    return defaultModelId ?? models.find((model) => model.runnable !== false)?.id ?? null;
   } catch {
     return null;
   }
-}
-
-/**
- * Platform default TTS model, by availability in the caller's subscription.
- *
- * Prefer a model that returns inline, browser-playable audio (GPT Audio mini),
- * then Fish Audio, then any runnable model. The order matters: some models
- * (e.g. a ComfyUI/edge TTS) return only a JWT-gated serve URL, which
- * `new Audio(url)` cannot play ("media resource ... was not suitable").
- */
-const TTS_DEFAULT_PREFERENCE = [/gpt[-_ ]?audio/i, /fish/i];
-
-function pickDefaultTtsModel(models: AudioModelListItem[]): string | null {
-  const runnable = models.filter((model) => model.runnable !== false);
-  for (const pattern of TTS_DEFAULT_PREFERENCE) {
-    const match = runnable.find((model) =>
-      pattern.test(`${model.externalModelId || ''} ${model.displayName} ${model.id}`),
-    );
-    if (match) return match.id;
-  }
-  return runnable[0]?.id ?? null;
 }
 
 /**

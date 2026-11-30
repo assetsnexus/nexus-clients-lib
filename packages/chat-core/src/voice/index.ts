@@ -49,6 +49,8 @@ export {
 export { createVoiceApi, type NexusVoiceApi, type VoiceApiDeps } from './api.js';
 export {
   listAudioModels,
+  listAudioModelsWithDefault,
+  type AudioModelsResult,
   createSttJob,
   createAndPollStt,
   createLiveSttSession,

@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./stt-tts.js', () => ({
   createAndPollTts: vi.fn(),
   playAudioUrl: vi.fn(),
-  listAudioModels: vi.fn(async () => []),
+  listAudioModelsWithDefault: vi.fn(async () => ({ models: [], defaultModelId: null })),
 }));
 
-import { createAndPollTts, listAudioModels, playAudioUrl } from './stt-tts.js';
+import { createAndPollTts, listAudioModelsWithDefault, playAudioUrl } from './stt-tts.js';
 import {
   contactTtsNeedsSetup,
   createSpeakTurnController,
@@ -397,19 +397,22 @@ describe('probeSpeakSetup (capability pre-flight)', () => {
   });
 
   it('falls back to the subscription TTS model when the agent has none', async () => {
-    vi.mocked(listAudioModels).mockResolvedValue([
-      {
-        id: 'tts-sub',
-        displayName: 'TTS',
-        modality: 'tts',
-        modalities: ['tts'],
-        modalityTransport: null,
-        capabilities: [],
-        runnable: true,
-        externalModelId: null,
-        dataPolicyBadges: [],
-      },
-    ]);
+    vi.mocked(listAudioModelsWithDefault).mockResolvedValue({
+      models: [
+        {
+          id: 'tts-sub',
+          displayName: 'TTS',
+          modality: 'tts',
+          modalities: ['tts'],
+          modalityTransport: null,
+          capabilities: [],
+          runnable: true,
+          externalModelId: null,
+          dataPolicyBadges: [],
+        },
+      ],
+      defaultModelId: null,
+    });
     const send = vi.fn(async () => ({
       ok: true,
       data: { agentId: 'a1', effectiveTtsModelId: null },
@@ -418,70 +421,40 @@ describe('probeSpeakSetup (capability pre-flight)', () => {
     expect(probe).toMatchObject({ ready: true, modelId: 'tts-sub', source: 'subscription' });
   });
 
-  it('prefers GPT Audio mini over an earlier-listed TTS model', async () => {
-    vi.mocked(listAudioModels).mockResolvedValue([
-      {
-        id: 'chatterbox',
-        displayName: 'Chatterbox TTS',
-        modality: 'tts',
-        modalities: ['tts'],
-        modalityTransport: null,
-        capabilities: [],
-        runnable: true,
-        externalModelId: 'edge/chatterbox-tts',
-        dataPolicyBadges: [],
-      },
-      {
-        id: 'gpt-audio-mini',
-        displayName: 'GPT Audio mini',
-        modality: 'tts',
-        modalities: ['stt', 'tts'],
-        modalityTransport: null,
-        capabilities: [],
-        runnable: true,
-        externalModelId: 'openai/gpt-audio-mini',
-        dataPolicyBadges: [],
-      },
-    ]);
+  it('uses the inference-provided default TTS model', async () => {
+    vi.mocked(listAudioModelsWithDefault).mockResolvedValue({
+      models: [
+        {
+          id: 'chatterbox',
+          displayName: 'Chatterbox TTS',
+          modality: 'tts',
+          modalities: ['tts'],
+          modalityTransport: null,
+          capabilities: [],
+          runnable: true,
+          externalModelId: 'edge/chatterbox-tts',
+          dataPolicyBadges: [],
+        },
+        {
+          id: 'gpt-audio-mini',
+          displayName: 'GPT Audio mini',
+          modality: 'tts',
+          modalities: ['stt', 'tts'],
+          modalityTransport: null,
+          capabilities: [],
+          runnable: true,
+          externalModelId: 'openai/gpt-audio-mini',
+          dataPolicyBadges: [],
+        },
+      ],
+      defaultModelId: 'gpt-audio-mini',
+    });
     const send = vi.fn(async () => ({
       ok: true,
       data: { agentId: 'a1', effectiveTtsModelId: null },
     }));
     const probe = await probeSpeakSetup({ send }, { agentId: 'a1' });
     expect(probe).toMatchObject({ ready: true, modelId: 'gpt-audio-mini', source: 'subscription' });
-  });
-
-  it('prefers Fish when GPT Audio is not available', async () => {
-    vi.mocked(listAudioModels).mockResolvedValue([
-      {
-        id: 'chatterbox',
-        displayName: 'Chatterbox TTS',
-        modality: 'tts',
-        modalities: ['tts'],
-        modalityTransport: null,
-        capabilities: [],
-        runnable: true,
-        externalModelId: 'edge/chatterbox-tts',
-        dataPolicyBadges: [],
-      },
-      {
-        id: 'fish-tts',
-        displayName: 'Fish Audio',
-        modality: 'tts',
-        modalities: ['tts'],
-        modalityTransport: null,
-        capabilities: [],
-        runnable: true,
-        externalModelId: 'fish_audio/tts',
-        dataPolicyBadges: [],
-      },
-    ]);
-    const send = vi.fn(async () => ({
-      ok: true,
-      data: { agentId: 'a1', effectiveTtsModelId: null },
-    }));
-    const probe = await probeSpeakSetup({ send }, { agentId: 'a1' });
-    expect(probe).toMatchObject({ ready: true, modelId: 'fish-tts', source: 'subscription' });
   });
 
   it('skips the lookup entirely when there is no agent (fallback only)', async () => {
