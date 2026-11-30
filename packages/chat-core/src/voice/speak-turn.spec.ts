@@ -77,7 +77,8 @@ describe('createSpeakTurnController', () => {  afterEach(() => {
     ).toBe(false);
   });
 
-  it('emits needs_setup when no model and no fallback', async () => {    const send = vi.fn(async (command: string) => {
+  it('synthesises with no explicit model so the inference resolves the default', async () => {
+    const send = vi.fn(async (command: string) => {
       if (command === 'anx.agents.contact-tts.get') {
         return {
           ok: true,
@@ -91,14 +92,24 @@ describe('createSpeakTurnController', () => {  afterEach(() => {
       }
       return { ok: true };
     });
+    vi.mocked(createAndPollTts).mockResolvedValue({
+      ok: true,
+      audioUrl: 'data:audio/wav;base64,AQID',
+      workloadId: 'w0',
+    } as never);
+    vi.mocked(playAudioUrl).mockImplementation(async () => makeAudioEl());
+
     const ctrl = createSpeakTurnController({
       client: { send },
       agentId: 'a1',
       fallbackModelId: null,
     });
     await ctrl.speak('hello');
-    expect(ctrl.getState().phase).toBe('needs_setup');
-    expect(createAndPollTts).not.toHaveBeenCalled();
+    expect(createAndPollTts).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ model: null }),
+      expect.anything(),
+    );
     ctrl.dispose();
   });
 
@@ -396,7 +407,7 @@ describe('probeSpeakSetup (capability pre-flight)', () => {
     expect(probe).toMatchObject({ ready: false, modelId: null, source: 'none' });
   });
 
-  it('falls back to the subscription TTS model when the agent has none', async () => {
+  it('reports not ready when the inference provides no default', async () => {
     vi.mocked(listAudioModelsWithDefault).mockResolvedValue({
       models: [
         {
@@ -418,7 +429,7 @@ describe('probeSpeakSetup (capability pre-flight)', () => {
       data: { agentId: 'a1', effectiveTtsModelId: null },
     }));
     const probe = await probeSpeakSetup({ send }, { agentId: 'a1' });
-    expect(probe).toMatchObject({ ready: true, modelId: 'tts-sub', source: 'subscription' });
+    expect(probe).toMatchObject({ ready: false, modelId: null, source: 'none' });
   });
 
   it('uses the inference-provided default TTS model', async () => {

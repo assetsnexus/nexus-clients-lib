@@ -560,7 +560,8 @@ async function resolvePlayableAudioUrl(client: CommandClient, url: string): Prom
 export async function createAndPollTts(
   client: CommandClient,
   input: {
-    model: string;
+    /** Omit (or `default`) to let the inference resolve the platform default. */
+    model?: string | null;
     text: string;
     voice?: string | null;
     speed?: number | null;
@@ -577,11 +578,11 @@ export async function createAndPollTts(
   }
 
   const payload: Record<string, unknown> = {
-    model: input.model,
     text: trimmed,
     outputFormat: input.outputFormat || 'mp3',
     output: { kind: 'inline' },
   };
+  if (input.model && input.model !== 'default') payload.model = input.model;
   if (input.voice) payload.voice = input.voice;
   if (typeof input.speed === 'number') payload.speed = input.speed;
   if (input.voiceSampleRef?.bucketId && input.voiceSampleRef?.objectKey) {

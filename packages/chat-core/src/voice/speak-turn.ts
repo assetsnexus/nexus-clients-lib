@@ -219,11 +219,11 @@ export type SpeakSetupProbe = {
  */
 async function resolveSubscriptionTtsModel(client: CommandClient): Promise<string | null> {
   try {
-    const { models, defaultModelId } = await listAudioModelsWithDefault(client, 'tts');
-    // The inference side owns the platform default (platform config, then the
-    // code default). Fall back to the first runnable model only when it does not
-    // provide one, so an older inference still speaks.
-    return defaultModelId ?? models.find((model) => model.runnable !== false)?.id ?? null;
+    // The inference side owns the platform default. This is only used to answer
+    // "can this agent speak at all" (probe) and to show the model in the UI; the
+    // synthesis call itself omits the model so the inference resolves it.
+    const { defaultModelId } = await listAudioModelsWithDefault(client, 'tts');
+    return defaultModelId;
   } catch {
     return null;
   }
@@ -423,7 +423,6 @@ export function createSpeakTurnController(opts: {
    * synthesis would otherwise issue one contact-tts lookup per chunk.
    */
   let cachedContactView: ContactTtsView | null | undefined;
-  let cachedSubscriptionModel: string | null | undefined;
   async function resolveVoiceSettings(): Promise<{
     modelId: string | null;
     voice: string | null;
@@ -462,19 +461,8 @@ export function createSpeakTurnController(opts: {
         voiceSampleTranscript = contactView.effectiveVoiceSampleTranscript;
       }
     }
-    // No agent pin and no app default: fall back to the subscription's first
-    // runnable TTS model (cached once per controller).
-    if (!modelId) {
-      if (cachedSubscriptionModel === undefined) {
-        cachedSubscriptionModel = await resolveSubscriptionTtsModel(opts.client);
-      }
-      if (cachedSubscriptionModel) {
-        modelId = cachedSubscriptionModel;
-        voice = null;
-        voiceSampleRef = null;
-        voiceSampleTranscript = null;
-      }
-    }
+    // No agent pin and no app default: leave the model unset so the inference
+    // resolves the platform default (it must not be chosen client-side).
     return { modelId, voice, voiceSampleRef, voiceSampleTranscript };
   }
 
@@ -490,9 +478,7 @@ export function createSpeakTurnController(opts: {
     if (!trimmed) return { ok: false, errorMessage: 'Nothing to read aloud.' };
     const { modelId, voice, voiceSampleRef, voiceSampleTranscript } =
       await resolveVoiceSettings();
-    if (!modelId) {
-      return { ok: false, needsSetup: true, errorMessage: SPEAK_NEEDS_SETUP_MESSAGE };
-    }
+    // No explicit model is fine: the inference resolves the platform default.
     const result: TtsPlaybackResult = await createAndPollTts(
       opts.client,
       { model: modelId, text: trimmed, voice, voiceSampleRef, voiceSampleTranscript },
