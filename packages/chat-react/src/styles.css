@@ -4200,16 +4200,21 @@
   box-shadow: -12px 0 40px rgba(16, 24, 40, 0.18);
 }
 .nexus-chat-widget-shell__bar {
-  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px;
   border-bottom: 1px solid var(--nx-chat-border, #e4e7ec);
-  background: var(--nx-chat-surface, #fff); cursor: move; user-select: none;
+  background: var(--nx-chat-surface, #fff);
+  color: var(--nx-chat-text, #0f172a);
+  cursor: move; user-select: none;
 }
 .nexus-chat-widget-shell__panel--docked .nexus-chat-widget-shell__bar,
 .nexus-chat-widget-shell__panel--split .nexus-chat-widget-shell__bar { cursor: default; }
-.nexus-chat-widget-shell__bar strong { flex: 1; font-size: 13px; }
+.nexus-chat-widget-shell__bar strong { flex: 1; font-size: 13px; font-weight: 600; }
 .nexus-chat-widget-shell__bar button {
-  border: 1px solid var(--nx-chat-border, #e4e7ec); background: transparent;
-  border-radius: 8px; padding: 4px 8px; font-size: 12px; cursor: pointer; color: inherit;
+  border: 0; background: transparent; border-radius: 6px; padding: 3px 7px;
+  font-size: 12px; cursor: pointer; color: var(--nx-chat-muted, #64748b);
+}
+.nexus-chat-widget-shell__bar button:hover {
+  background: var(--nx-chat-bg, #f6f8fb); color: var(--nx-chat-text, #0f172a);
 }
 .nexus-chat-widget-shell__body { flex: 1; min-height: 0; overflow: hidden; }
 .nexus-chat-widget-shell__body > .nexus-chat { height: 100%; }

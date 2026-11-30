@@ -69,4 +69,11 @@ describe('NexusChatWidgetShell', () => {
     const panel = container.querySelector('.nexus-chat-widget-shell__panel');
     expect(panel?.className).toContain('nexus-chat-widget-shell__panel--docked');
   });
+
+  it('applies the active theme to the shell chrome', () => {
+    render({ open: true, theme: { colorSurface: '#f7faf7', colorBorder: '#dbe5dd' } });
+    const root = container.querySelector('.nexus-chat-widget-shell') as HTMLElement;
+    expect(root.style.getPropertyValue('--nx-chat-surface')).toBe('#f7faf7');
+    expect(root.style.getPropertyValue('--nx-chat-border')).toBe('#dbe5dd');
+  });
 });

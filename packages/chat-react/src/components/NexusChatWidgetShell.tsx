@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NexusChatApp, type NexusChatAppProps } from './NexusChatApp.js';
+import { themeToCssVars, type NexusChatTheme } from '../theme.js';
 
 /**
  * `split` is the legacy name for `docked`; it is accepted and normalised so an
@@ -123,6 +124,7 @@ export function NexusChatWidgetShell({
   showFab = true,
   fabPosition = 'bottom-right',
   onModeChange,
+  theme,
   ...chatProps
 }: NexusChatWidgetShellProps) {
   const [openState, setOpenState] = useState(false);
@@ -269,8 +271,22 @@ export function NexusChatWidgetShell({
     [mode, dockWidth, layout],
   );
 
+  // The shell chrome (bar, panel, FAB) sits outside `.nexus-chat`, where the
+  // chat applies the theme. Apply the same theme variables on the shell root so
+  // the header bar and panel match the active theme instead of the dark `:root`
+  // defaults.
+  const themeVars = useMemo<React.CSSProperties>(
+    () => themeToCssVars(theme as NexusChatTheme) as React.CSSProperties,
+    [theme],
+  );
+
   return (
-    <div className="nexus-chat-widget-shell" data-mode={mode} data-open={open ? 'true' : 'false'}>
+    <div
+      className="nexus-chat-widget-shell"
+      data-mode={mode}
+      data-open={open ? 'true' : 'false'}
+      style={themeVars}
+    >
       {showFab ? (
         <button
           className={`nexus-chat-widget-shell__fab nexus-chat-widget-shell__fab--${fabPosition}`}
@@ -309,7 +325,7 @@ export function NexusChatWidgetShell({
           </div>
 
           <div className="nexus-chat-widget-shell__body">
-            <NexusChatApp {...chatProps} />
+            <NexusChatApp {...chatProps} theme={theme} />
           </div>
 
           {mode === 'floating' ? (
