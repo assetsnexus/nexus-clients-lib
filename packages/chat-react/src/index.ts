@@ -31,6 +31,11 @@ export {
   type SurfaceToolSchema,
 } from '@nexus/chat-core';
 export { mergePageToolSources } from './page-tools/merge-page-tools.js';
+export {
+  CHAT_COMMAND_CAPABILITIES,
+  chatCommandsFor,
+  type ChatCommandCapability,
+} from '@nexus/chat-core';
 export { NexusChatWidgetShell } from './components/NexusChatWidgetShell.js';
 export type {
   NexusChatWidgetShellProps,

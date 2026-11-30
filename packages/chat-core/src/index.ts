@@ -52,6 +52,8 @@ export {
   type AppRouteContext,
 } from './host-page-context.js';
 export { detectClientTimezone } from './client-timezone.js';
+export { CHAT_COMMAND_CAPABILITIES, chatCommandsFor } from './capabilities.js';
+export type { ChatCommandCapability } from './capabilities.js';
 export {
   forwardChatPrompt,
   registerChatPromptForwarder,

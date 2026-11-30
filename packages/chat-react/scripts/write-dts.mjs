@@ -144,6 +144,11 @@ export type PromptForwardButtonProps = {
 };
 export declare function PromptForwardButton(props: PromptForwardButtonProps): JSX.Element;
 export type { ChatPromptRequest, ChatPromptTarget } from '@nexus/chat-core';
+export {
+  CHAT_COMMAND_CAPABILITIES,
+  chatCommandsFor,
+  type ChatCommandCapability,
+} from '@nexus/chat-core';
 export declare function forwardChatPrompt(request: import('@nexus/chat-core').ChatPromptRequest): {
   queued: boolean;
 };
