@@ -2,6 +2,10 @@
 
 Publishable TypeScript packages for integrating with Nexus (Login with Nexus, commands API, chat, webhooks).
 
+## Screenshots
+
+![3D scene render: robot arm, PCB and wheeled base](docs/screenshots/scene-3d.png)
+
 ## Packages
 
 | Package | Purpose |
