@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { routeLabel, normalizeRoutes, resolvePin, activeRouteUrl } from './route-picker.util';
+import { routeLabel, normalizeRoutes, resolvePin, activeRouteUrl, reachableRoutes } from './route-picker.util';
 
 describe('route-picker.util', () => {
   it('labels a route by its url without the scheme', () => {
@@ -28,5 +28,15 @@ describe('route-picker.util', () => {
       'https://b:2',
     );
     expect(activeRouteUrl([{ url: 'https://a:1' }])).toBeNull();
+  });
+
+  it('keeps only probe-confirmed reachable, non-blocked routes', () => {
+    const out = reachableRoutes([
+      { url: 'https://a:1', reachable: true },
+      { url: 'http://b:2', reachable: false },
+      { url: 'http://c:3', reachable: true, blocked: true },
+      { url: 'https://d:4' },
+    ]);
+    expect(out.map((r) => r.url)).toEqual(['https://a:1']);
   });
 });

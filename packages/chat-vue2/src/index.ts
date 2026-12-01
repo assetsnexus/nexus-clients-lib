@@ -159,6 +159,7 @@ import DialInInstructions from './voice/DialInInstructions.vue';
 import FundingQuickSelect from './panel/FundingQuickSelect.vue';
 import GuestContinue from './panel/GuestContinue.vue';
 import RoutePicker from './panel/RoutePicker.vue';
+import P2pRouteCards from './panel/P2pRouteCards.vue';
 
 export {
   NexusChatPanel,
@@ -181,6 +182,7 @@ export {
   FundingQuickSelect,
   GuestContinue,
   RoutePicker,
+  P2pRouteCards,
 }
 export {
   MAX_ROOM_ORCHESTRATION_RULES,
@@ -205,6 +207,7 @@ export {
   normalizeRoutes,
   resolvePin,
   activeRouteUrl,
+  reachableRoutes,
 } from './panel/route-picker.util';
 export type { RouteOption } from './panel/route-picker.util';
 

@@ -13,6 +13,10 @@ export interface RouteOption {
   active?: boolean;
   /** The catalog/primary route (shown first / marked). */
   primary?: boolean;
+  /** Probe confirmed the route answers. */
+  reachable?: boolean;
+  /** HTTPS portal cannot reach an HTTP edge (mixed content). */
+  blocked?: boolean;
 }
 
 /** Display label: explicit label, else the URL with the scheme stripped. */
@@ -43,4 +47,12 @@ export function resolvePin(routes: RouteOption[], pinned: string | null | undefi
 export function activeRouteUrl(routes: RouteOption[]): string | null {
   const active = (routes || []).find((r) => r.active);
   return active ? active.url : null;
+}
+
+/**
+ * Routes the probe already confirmed reachable, excluding mixed-content-blocked
+ * ones. Used by the P2P route cards so only usable options are offered.
+ */
+export function reachableRoutes(routes: RouteOption[] | null | undefined): RouteOption[] {
+  return normalizeRoutes(routes).filter((r) => r.reachable === true && !r.blocked);
 }
