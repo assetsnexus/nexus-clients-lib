@@ -1,4 +1,5 @@
 import { defaultKindWeight, scoreRoute } from './route-score.js';
+import { bestCachedRoute, type CachedRoute } from './route-cache.js';
 
 export type RouteRole = 'primary' | 'redundant' | 'standby' | 'down';
 
@@ -64,6 +65,13 @@ export type RouteMonitorClock = {
 
 export type RouteMonitorOptions = {
   clock?: Partial<RouteMonitorClock>;
+  /**
+   * Optional client-side route cache. On the first `setRoutes` a cached best
+   * route seeds the primary so a page refresh resumes almost instantly; every
+   * primary switch writes the new ranking back.
+   */
+  cache?: { read: (key: string) => CachedRoute[]; write: (key: string, routes: CachedRoute[]) => void };
+  cacheKey?: string;
   probeTimeoutMs?: number;
   windowSize?: number;
   ewmaAlpha?: number;
@@ -138,6 +146,9 @@ export class RouteMonitor {
   private redundancy: CommandRedundancyConfig;
   private readonly onUpdate?: RouteMonitorOptions['onUpdate'];
   private readonly onSwitch?: RouteMonitorOptions['onSwitch'];
+  private readonly cache?: RouteMonitorOptions['cache'];
+  private readonly cacheKey?: string;
+  private cacheSeeded = false;
 
   private probeFn: RouteProbeFn | null = null;
   private routes = new Map<string, RouteState>();
@@ -166,6 +177,8 @@ export class RouteMonitor {
     this.redundancy = { ...DEFAULT_COMMAND_REDUNDANCY, ...options.redundancy };
     this.onUpdate = options.onUpdate;
     this.onSwitch = options.onSwitch;
+    this.cache = options.cache;
+    this.cacheKey = options.cacheKey;
   }
 
   setProbeFn(fn: RouteProbeFn | null): void {
@@ -255,6 +268,16 @@ export class RouteMonitor {
     if (this.running) {
       for (const r of this.routes.values()) {
         if (!r.timer) this.schedule(r, 0);
+      }
+    }
+    // Seed the primary from the (fresh) client cache once, so a page refresh
+    // resumes the previous best route before the probes refine it.
+    if (!this.cacheSeeded && this.cache && this.cacheKey) {
+      this.cacheSeeded = true;
+      const best = bestCachedRoute(this.cache.read(this.cacheKey));
+      if (best && !this.primaryId && this.routes.has(best.id)) {
+        this.primaryId = best.id;
+        this.lastSwitchAt = this.clock.now();
       }
     }
     this.recomputeRoles();
@@ -519,6 +542,13 @@ export class RouteMonitor {
     this.lastSwitchAt = this.clock.now();
     this.recomputeRoles();
     this.onSwitch?.(from, toId, reason);
+    if (this.cache && this.cacheKey) {
+      const now = this.clock.now();
+      this.cache.write(
+        this.cacheKey,
+        this.snapshots().map((s) => ({ id: s.routeId, score: s.score, at: now })),
+      );
+    }
   }
 
   private recomputeRoles(): void {

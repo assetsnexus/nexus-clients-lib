@@ -25,6 +25,15 @@ export {
   type RouteMonitorClock,
   type RouteMonitorOptions,
 } from './route-monitor.js';
+export {
+  readCachedRoutes,
+  writeCachedRoutes,
+  clearCachedRoutes,
+  bestCachedRoute,
+  type CachedRoute,
+  type RouteCacheOptions,
+  type RouteCacheStorage,
+} from './route-cache.js';
 export { classifyCommandRequest, commandNameFromPath } from './command-classify.js';
 export {
   RoutedTransport,

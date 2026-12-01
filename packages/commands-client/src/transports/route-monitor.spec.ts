@@ -258,4 +258,70 @@ describe('RouteMonitor', () => {
     );
     expect(ids).toEqual(['d1', 'r1']);
   });
+
+  it('seeds the primary from the client cache on first setRoutes', () => {
+    const clock = installClock();
+    const monitor = new RouteMonitor({
+      clock,
+      cache: {
+        read: () => [
+          { id: 'lan', score: 0.4, at: 0 },
+          { id: 'p2p', score: 0.9, at: 0 },
+        ],
+        write: () => {},
+      },
+      cacheKey: 'asset:a:metrics',
+    });
+    monitor.setRoutes([
+      { id: 'p2p', kindWeight: 1 },
+      { id: 'lan', kindWeight: 0.5 },
+    ]);
+    // Highest-scoring cached route wins, even before any probe runs.
+    expect(monitor.getPrimaryId()).toBe('p2p');
+  });
+
+  it('ignores a cached route that is not in the candidate set', () => {
+    const clock = installClock();
+    const monitor = new RouteMonitor({
+      clock,
+      cache: { read: () => [{ id: 'gone', score: 0.9, at: 0 }], write: () => {} },
+      cacheKey: 'asset:a:metrics',
+    });
+    monitor.setRoutes([{ id: 'p2p', kindWeight: 1 }]);
+    expect(monitor.getPrimaryId()).toBeNull();
+  });
+
+  it('writes the ranking back to the cache on a primary switch', async () => {
+    const clock = installClock();
+    const writes: string[][] = [];
+    const rtts = new Map([
+      ['a', 100],
+      ['b', 10],
+    ]);
+    const monitor = new RouteMonitor({
+      clock,
+      probeTimeoutMs: 1500,
+      activeIntervalMs: 1000,
+      minSwitchIntervalMs: 0,
+      hysteresisEvals: 1,
+      cache: { read: () => [], write: (_key, routes) => writes.push(routes.map((r) => r.id)) },
+      cacheKey: 'asset:a:metrics',
+    });
+    monitor.setRoutes([
+      { id: 'a', kindWeight: 1 },
+      { id: 'b', kindWeight: 1 },
+    ]);
+    monitor.setProbeFn(async (id) => ({ ok: true, rttMs: rtts.get(id)! }));
+    monitor.start();
+    await advance(0);
+    expect(monitor.getPrimaryId()).toBe('a');
+    for (let i = 0; i < 5; i++) {
+      await advance(1000);
+    }
+    expect(monitor.getPrimaryId()).toBe('b');
+    // Every switch records the current ranking so the next page load can seed.
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes.at(-1)).toContain('b');
+    monitor.stop();
+  });
 });
