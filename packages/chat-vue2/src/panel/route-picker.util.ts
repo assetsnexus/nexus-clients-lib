@@ -51,8 +51,26 @@ export function activeRouteUrl(routes: RouteOption[]): string | null {
 
 /**
  * Routes the probe already confirmed reachable, excluding mixed-content-blocked
- * ones. Used by the P2P route cards so only usable options are offered.
+ * ones. Used by the P2P route warning so only usable options are offered.
  */
 export function reachableRoutes(routes: RouteOption[] | null | undefined): RouteOption[] {
   return normalizeRoutes(routes).filter((r) => r.reachable === true && !r.blocked);
+}
+
+/**
+ * Reachability state of a route, for the P2P route cards. Every advertised route
+ * is listed; the state decides the badge and whether it can be selected.
+ */
+export type RouteState = 'active' | 'reachable' | 'blocked' | 'unreachable';
+
+export function routeState(route: RouteOption): RouteState {
+  if (route.active) return 'active';
+  if (route.blocked) return 'blocked';
+  if (route.reachable === false) return 'unreachable';
+  return 'reachable';
+}
+
+/** Only a probe-confirmed, non-blocked route may be selected. */
+export function isSelectableRoute(route: RouteOption): boolean {
+  return route.reachable === true && !route.blocked;
 }
