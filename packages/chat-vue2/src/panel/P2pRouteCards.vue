@@ -7,8 +7,8 @@
       class="p2p-route-card"
       :class="['is-' + state(route), { 'is-active': route.active, 'is-primary': route.primary }]"
       :title="title(route)"
-      :disabled="!selectable(route)"
-      @click="selectable(route) && $emit('select', route.url)"
+      :disabled="!selectable(route) && state(route) !== 'blocked'"
+      @click="onClick(route)"
     >
       <span class="p2p-route-card__label">{{ label(route) }}</span>
       <span class="p2p-route-card__url">{{ route.url }}</span>
@@ -46,6 +46,15 @@ export default {
     selectable(route) {
       return isSelectableRoute(route);
     },
+    onClick(route) {
+      // A mixed-content-blocked route cannot be selected, but opening it in a
+      // new tab lets the browser show (and accept) the edge's self-signed cert.
+      if (routeState(route) === 'blocked') {
+        window.open(route.url, '_blank', 'noopener');
+        return;
+      }
+      if (isSelectableRoute(route)) this.$emit('select', route.url);
+    },
     badge(route) {
       switch (routeState(route)) {
         case 'active':
@@ -61,7 +70,7 @@ export default {
     title(route) {
       const state = routeState(route);
       if (state === 'blocked') {
-        return 'HTTPS portal cannot reach an HTTP edge (mixed content) — serve the edge over HTTPS and accept its cert';
+        return 'HTTPS portal cannot reach an HTTP edge (mixed content) — click to open the route and accept its cert';
       }
       if (state === 'unreachable') {
         return 'Probe could not reach this route';
