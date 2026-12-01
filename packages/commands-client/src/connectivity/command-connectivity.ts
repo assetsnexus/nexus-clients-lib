@@ -104,7 +104,8 @@ export class CommandConnectivityController {
   private lastRecoveredAt: number | null = null;
   private queuedPeak = 0;
   private listeners = new Set<(s: ConnectivitySnapshot) => void>();
-  private probeTimer: ReturnType<typeof setInterval> | null = null;
+  private probeTimer: ReturnType<typeof setTimeout> | null = null;
+  private probeBackoffStep = 0;
   private probing = false;
   private readonly opts: Required<
     Pick<
@@ -322,17 +323,33 @@ export class CommandConnectivityController {
 
   private startProbe(): void {
     if (this.probeTimer || !this.opts.healthProbe) return;
-    this.probeTimer = setInterval(() => {
-      void this.runProbe();
-    }, this.opts.probeIntervalMs);
-    void this.runProbe();
+    // First probe after one interval (not immediately) so a burst of transport
+    // failures does not each fire a probe.
+    this.scheduleProbe(Math.max(1_000, this.opts.probeIntervalMs));
+  }
+
+  /// Exponential backoff so a persistently degraded backend is not hammered:
+  /// immediate, then base, 2x, 4x, … capped at 60s. A successful probe stops it.
+  private scheduleProbe(delayMs: number): void {
+    if (this.probeTimer) return;
+    this.probeTimer = setTimeout(() => {
+      this.probeTimer = null;
+      void this.runProbe().finally(() => {
+        if (this.state === 'ok') return;
+        this.probeBackoffStep += 1;
+        const base = Math.max(1_000, this.opts.probeIntervalMs);
+        const delay = Math.min(base * Math.pow(2, this.probeBackoffStep), 60_000);
+        this.scheduleProbe(delay);
+      });
+    }, delayMs);
   }
 
   private stopProbe(): void {
     if (this.probeTimer) {
-      clearInterval(this.probeTimer);
+      clearTimeout(this.probeTimer);
       this.probeTimer = null;
     }
+    this.probeBackoffStep = 0;
   }
 
   private async runProbe(): Promise<void> {

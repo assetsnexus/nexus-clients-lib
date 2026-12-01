@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CommandConnectivityController,
   formatConnectivityTooltip,
@@ -340,5 +340,36 @@ describe('CommandConnectivityController', () => {
     });
     expect(text).toContain('3 commands waiting');
     expect(text).toContain('2 disconnects this session');
+  });
+
+  it('backs off health probes instead of hammering a degraded backend', async () => {
+    vi.useFakeTimers();
+    try {
+      let probes = 0;
+      const ctrl = new CommandConnectivityController({
+        now: () => Date.now(),
+        healthProbe: async () => {
+          probes += 1;
+          throw Object.assign(new Error('ECONNREFUSED'), { code: 'ECONNREFUSED' });
+        },
+        isAuthenticated: () => true,
+        probeIntervalMs: 2_000,
+      });
+      ctrl.reportTransportFailure(
+        Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }),
+        5000,
+      );
+      // First probe after one interval.
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(probes).toBe(1);
+      // Backoff: the next probe is 4s later, not 2s.
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(probes).toBe(1);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(probes).toBe(2);
+      ctrl.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
