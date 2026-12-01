@@ -51,6 +51,23 @@ describe('resolveRoutes', () => {
     expect(ranked.map((r) => r.id)).toEqual(['lan']);
   });
 
+  it('drops registry_relay when resolving for media (it cannot serve MJPEG)', () => {
+    const ranked = resolveRoutes(
+      [
+        { id: 'registry', kind: 'registry_relay', rttMs: 5 },
+        { id: 'p2p', kind: 'p2p_direct', rttMs: 20 },
+      ],
+      { forMedia: true },
+    );
+    expect(ranked.map((r) => r.id)).toEqual(['p2p']);
+    // Without forMedia the registry relay is still a valid command route.
+    const all = resolveRoutes([
+      { id: 'registry', kind: 'registry_relay', rttMs: 5 },
+      { id: 'p2p', kind: 'p2p_direct', rttMs: 20 },
+    ]);
+    expect(all.map((r) => r.id)).toContain('registry');
+  });
+
   it('normalizeCandidate maps asset-node camelCase shape', () => {
     const c = normalizeCandidate({
       routeId: 'cluster_peer_relay_0',

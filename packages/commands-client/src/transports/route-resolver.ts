@@ -77,7 +77,11 @@ export function resolveRoutes(
   for (const c of candidates) {
     const kind = (c.kind || 'p2p_direct') as RouteKind;
     if (forMedia || c.media) {
-      if (kind === 'ble' || String(kind).toLowerCase() === 'ble') continue;
+      const k = String(kind).toLowerCase();
+      // BLE cannot carry media, and the registry relay proxies commands but
+      // cannot serve media streams (MJPEG/WebRTC) — a registry-relay base
+      // yields a dead camera stream.
+      if (k === 'ble' || k === 'registry_relay') continue;
     }
     const kindWeight = c.kindWeight ?? defaultKindWeight(kind);
     const failed = !!c.failed;
