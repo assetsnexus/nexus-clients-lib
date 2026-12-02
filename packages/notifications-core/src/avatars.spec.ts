@@ -86,4 +86,61 @@ describe('hydrateNotificationAvatars', () => {
     expect(rows[0].avatarUrl).toBe('');
     expect(rows[0].sourceKind).toBe('asset');
   });
+
+  it('uses the asset name as the originator label', async () => {
+    const rows = await hydrateNotificationAvatars(
+      [{ id: 'n1', source: { kind: 'asset', assetId: 'a1' } }],
+      {
+        async getAssetInstance() {
+          return { blueprintId: 'bp1', name: 'RaspTank' };
+        },
+        async getBlueprintMedia() {
+          return { src: 'https://cdn.example/bp1.png' };
+        },
+      },
+    );
+    expect(rows[0].sourceLabel).toBe('RaspTank');
+    expect(rows[0].avatarUrl).toBe('https://cdn.example/bp1.png');
+  });
+
+  it('falls back to the generic asset label when the name is missing', async () => {
+    const rows = await hydrateNotificationAvatars(
+      [{ id: 'n1', source: { kind: 'asset', assetId: 'a1' } }],
+      {
+        async getAssetInstance() {
+          return { blueprintId: 'bp1' };
+        },
+      },
+    );
+    expect(rows[0].sourceLabel).toBe('Asset');
+  });
+
+  it('uses the agent name as the originator label', async () => {
+    const rows = await hydrateNotificationAvatars(
+      [{ id: 'n1', source: { kind: 'ai_employee', virtualEmployeeId: 've1' } }],
+      {
+        async getVirtualEmployee() {
+          return { name: 'Rune' };
+        },
+        async getVirtualEmployeeMedia() {
+          return { src: 'https://cdn.example/ve1.png' };
+        },
+      },
+    );
+    expect(rows[0].sourceLabel).toBe('Rune');
+    expect(rows[0].avatarUrl).toBe('https://cdn.example/ve1.png');
+  });
+
+  it('keeps the generic agent label when the name lookup fails', async () => {
+    const rows = await hydrateNotificationAvatars(
+      [{ id: 'n1', source: { kind: 'ai_employee', virtualEmployeeId: 've1' } }],
+      {
+        async getVirtualEmployee() {
+          throw new Error('lookup failed');
+        },
+      },
+    );
+    expect(rows[0].sourceLabel).toBe('AI agent');
+    expect(rows[0].avatarUrl).toBe('');
+  });
 });
