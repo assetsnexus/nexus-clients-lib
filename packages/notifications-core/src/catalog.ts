@@ -61,11 +61,18 @@ export const NOTIFICATION_ROUTE_RULES: readonly NotificationRouteRule[] = [
     id: 'asset',
     match: {
       resource: 'asset',
-      eventKeys: ['assets.lifecycle.state_changed', 'assets.lifecycle.offline'],
-      categoryKeys: ['assets.lifecycle'],
+      eventKeys: [
+        'assets.lifecycle.state_changed',
+        'assets.lifecycle.offline',
+        'assets.port.load_alert',
+      ],
+      categoryKeys: ['assets.lifecycle', 'assets.port'],
     },
     params: ['assetId'],
-    portal: { sectionPath: '/b2b/assets/list' },
+    portal: {
+      path: '/sp/asset-integrator/assets/prototypes/:assetId',
+      sectionPath: '/b2b/assets/list',
+    },
     app: { screen: 'AssetDiscovery', params: { assetId: ':assetId' } },
   },
   {

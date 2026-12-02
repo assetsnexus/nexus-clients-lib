@@ -23,12 +23,12 @@ describe('auditCatalog', () => {
   it('classifies inbox rows by grade', () => {
     const classified = classifyInbox([
       { id: 'detail', eventKey: 'crm.stage_changed', data: { leadId: 'L1' } },
-      { id: 'section', eventKey: 'assets.lifecycle.offline', data: { assetId: 'a1' } },
+      { id: 'asset', eventKey: 'assets.lifecycle.offline', data: { assetId: 'a1' } },
       { id: 'none', title: 'Hello' },
     ], { surface: 'portal' });
-    expect(classified.counts).toEqual({ detail: 1, section: 1, none: 1 });
-    expect(classified.detail.map((row) => row.id)).toEqual(['detail']);
-    expect(classified.section.map((row) => row.id)).toEqual(['section']);
+    expect(classified.counts).toEqual({ detail: 2, section: 0, none: 1 });
+    expect(classified.detail.map((row) => row.id)).toEqual(['detail', 'asset']);
+    expect(classified.section.map((row) => row.id)).toEqual([]);
     expect(classified.none.map((row) => row.id)).toEqual(['none']);
   });
 });

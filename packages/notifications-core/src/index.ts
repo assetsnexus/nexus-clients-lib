@@ -18,6 +18,15 @@ export type {
   NotificationsClient,
 } from './client.js';
 export { auditCatalog, classifyInbox, explain } from './audit.js';
+export {
+  hydrateNotificationAvatars,
+  inferNotificationSource,
+} from './avatars.js';
+export type {
+  AvatarHydratable,
+  NotificationAvatarLoaders,
+  NotificationSourceLike,
+} from './avatars.js';
 export { NOTIFICATION_ROUTE_RULES, keyMatches } from './catalog.js';
 export { KNOWN_ROUTE_GAP_COUNT, KNOWN_ROUTE_GAPS, NOTIFICATION_EVENT_KEYS } from './catalog.snapshot.js';
 export {

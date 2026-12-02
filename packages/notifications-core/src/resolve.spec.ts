@@ -262,7 +262,7 @@ describe('resolveNotificationTarget precedence', () => {
     }), home).value).toBe('/user/accounting/proof-tasks/tx-9');
   });
 
-  it('keeps portal asset and conversation targets on the section', () => {
+  it('links asset notifications to the asset detail', () => {
     const asset = row({
       id: 'n-asset',
       eventKey: 'assets.lifecycle.offline',
@@ -270,8 +270,8 @@ describe('resolveNotificationTarget precedence', () => {
     });
     expect(resolveNotificationTarget(asset, portal)).toMatchObject({
       kind: 'path',
-      value: '/b2b/assets/list',
-      grade: 'section',
+      value: '/sp/asset-integrator/assets/prototypes/asset-1',
+      grade: 'detail',
     });
     expect(resolveNotificationTarget(asset, app)).toMatchObject({
       kind: 'screen',
@@ -281,8 +281,8 @@ describe('resolveNotificationTarget precedence', () => {
     });
     expect(resolveNotificationTarget(asset, { ...app, appScreens: new Set() })).toMatchObject({
       kind: 'portal-web',
-      value: '/b2b/assets/list',
-      grade: 'section',
+      value: '/sp/asset-integrator/assets/prototypes/asset-1',
+      grade: 'detail',
     });
 
     const conversation = row({
