@@ -70,3 +70,15 @@ export {
 } from './client.js'
 
 export * from './shared-stream.js'
+
+export {
+  createSessionRegistry,
+  type SessionRegistry,
+  type SessionRegistryOptions,
+  type LiveSessionRecord,
+  type SessionRoute,
+  type SessionCamera,
+  type SessionStatus,
+  type StorageLike,
+  type BroadcastChannelLike,
+} from './session-registry.js'
