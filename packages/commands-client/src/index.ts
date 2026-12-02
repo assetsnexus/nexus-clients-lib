@@ -4,6 +4,7 @@ export {
   type NexusClientHealthOptions,
   type Transport,
 } from './client.js';
+export type { IdentityScope } from './types.js';
 export { SDK_VERSION } from './version.js';
 export { applySdkHeaders, sdkAppHeaderValue, sdkClientHeaderValue, type SdkAppInfo } from './client-headers.js';
 export { IDEMPOTENCY_HEADER, IDEMPOTENCY_HEADER_ALT, hasIdempotencyHeader } from './idempotency.js';

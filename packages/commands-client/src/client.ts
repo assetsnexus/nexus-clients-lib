@@ -19,6 +19,7 @@ import { classifyCommandRequest } from './transports/command-classify.js';
 import { RoutedTransport } from './transports/routed-transport.js';
 import {
   type CommandResponse,
+  type IdentityScope,
   type RateLimitInfo,
   type SendOptions,
   type SendResult,
@@ -241,9 +242,12 @@ export class NexusClient {
       (options.autoIdempotency !== false && !isRead ? createIdempotencyKey() : undefined);
 
     const identity = this.resolveIdentity(options.identity);
+    const effectivePayload = options.identityScope
+      ? { ...payload, identityScope: options.identityScope }
+      : payload;
     const envelope: Record<string, unknown> = {
       command,
-      payload,
+      payload: effectivePayload,
       requestId,
       traceId,
       idempotencyKey,
@@ -309,6 +313,20 @@ export class NexusClient {
       });
       throw err;
     }
+  }
+
+  /**
+   * Send a command with a multi-identity scope (`'all'` or `{ orgIds }`).
+   * The region fans out one request over the caller's active memberships and
+   * merges the results; the client never sends other identities' tokens.
+   */
+  async sendScoped<T = unknown>(
+    command: string,
+    payload: Record<string, unknown> = {},
+    identityScope: IdentityScope,
+    options: SendOptions = {},
+  ): Promise<SendResult<T>> {
+    return this.send<T>(command, payload, { ...options, identityScope });
   }
 
   /**

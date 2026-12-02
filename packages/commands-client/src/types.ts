@@ -165,6 +165,20 @@ export type SendResult<T = unknown> =
   | SendPermissionElevationRequired
   | SendError;
 
+/**
+ * Multi-identity scope for a command.
+ *
+ * - `'active'` (default) — the caller's current identity only.
+ * - `'all'` — the caller's private identity plus every active org membership;
+ *   the region fans out one request internally and merges the results.
+ * - `{ orgIds }` — only the named org memberships (plus private).
+ *
+ * The client never sends tokens for other identities; the region resolves the
+ * caller's memberships from the authenticated user id and re-checks RBAC per
+ * identity. Apps that only support individual login can ignore this.
+ */
+export type IdentityScope = 'active' | 'all' | { orgIds: string[] };
+
 export type SendOptions = {
   requestId?: string;
   traceId?: string;
@@ -179,6 +193,8 @@ export type SendOptions = {
   isRead?: boolean;
   /** When set, included on the command envelope as `commandVersion`. */
   commandVersion?: number;
+  /** Multi-identity scope: merged into the payload as `identityScope`. */
+  identityScope?: IdentityScope;
   /** Internal: set after a single 401→refresh retry to prevent recursion. */
   _authRetried?: boolean;
 };
