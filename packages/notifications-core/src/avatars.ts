@@ -134,10 +134,14 @@ async function resolveOne(
 /**
  * Attach client-only `avatarUrl` / `sourceLabel` / `sourceKind` to each row.
  * Never mutates the input; resolved URLs are cached per source for the call.
+ *
+ * Unique sources are resolved with a small concurrency pool so a page of rows
+ * does not serialize dozens of network lookups.
  */
 export async function hydrateNotificationAvatars<T extends AvatarHydratable>(
   rows: readonly T[],
   loaders: NotificationAvatarLoaders,
+  options: { concurrency?: number } = {},
 ): Promise<Array<T & { avatarUrl: string; sourceLabel: string; sourceKind: string }>> {
   const items = Array.isArray(rows) ? rows : [];
   const cache = new Map<string, { url: string; label: string }>();
@@ -157,16 +161,27 @@ export async function hydrateNotificationAvatars<T extends AvatarHydratable>(
         return 'system';
     }
   };
+  const pending = new Map<string, NotificationSourceLike>();
   for (const row of items) {
     const source = inferNotificationSource(row);
     const key = keyOf(source);
-    if (cache.has(key)) continue;
-    try {
-      cache.set(key, await resolveOne(source, loaders));
-    } catch {
-      cache.set(key, { url: '', label: '' });
-    }
+    if (!cache.has(key) && !pending.has(key)) pending.set(key, source);
   }
+  const entries = [...pending.entries()];
+  const concurrency = Math.max(1, Math.min(options.concurrency ?? 4, entries.length || 1));
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < entries.length) {
+      const [key, source] = entries[cursor];
+      cursor += 1;
+      try {
+        cache.set(key, await resolveOne(source, loaders));
+      } catch {
+        cache.set(key, { url: '', label: '' });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
   return items.map((row) => {
     const source = inferNotificationSource(row);
     const hit = cache.get(keyOf(source));
