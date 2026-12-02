@@ -1,0 +1,903 @@
+/*
+ * Colours follow the host theme: the desktop sets `--nx-*` on <html>, so the
+ * remote control inherits light/dark automatically. The fallbacks are dark for
+ * standalone use; a host without `--nx-*` can set `data-nac-theme="light"`.
+ */
+.nac-root {
+  --nac-bg: var(--nx-bg-deep, #0b0f14);
+  --nac-surface: var(--nx-surface, #151c25);
+  --nac-surface-2: var(--nx-surface-raised, #1c2632);
+  --nac-border: var(--nx-border, #2a3644);
+  --nac-text: var(--nx-text, #e8eef4);
+  --nac-muted: var(--nx-text-secondary, #8b9bb0);
+  --nac-accent: var(--nx-accent, #4c8bf5);
+  --nac-green: #28a745;
+  --nac-blue: #2d7dff;
+  --nac-red: #dc3545;
+  /* Semi-transparent HUD over the camera. */
+  --nac-hud-bg: rgba(15, 20, 25, 0.55);
+  --nac-hud-border: rgba(255, 255, 255, 0.14);
+  --nac-hud-text: #e8eef4;
+  /* Heat scale lightness + readable state colours (dark defaults). */
+  --nac-heat-lightness: 66%;
+  --nac-good: #4ade80;
+  --nac-warn: #fbbf24;
+  --nac-bad: #f87171;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  background: var(--nac-bg);
+  color: var(--nac-text);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  box-sizing: border-box;
+}
+.nac-root[data-nac-theme='light'] {
+  /* Host `--nx-*` tokens still win; these are the standalone light fallbacks. */
+  --nac-bg: var(--nx-bg-deep, #f6f8fb);
+  --nac-surface: var(--nx-surface, #ffffff);
+  --nac-surface-2: var(--nx-surface-raised, #eef2f7);
+  --nac-border: var(--nx-border, #dbe2ea);
+  --nac-text: var(--nx-text, #1a2430);
+  --nac-muted: var(--nx-text-secondary, #5b6b7c);
+  --nac-hud-bg: rgba(255, 255, 255, 0.72);
+  --nac-hud-border: rgba(0, 0, 0, 0.1);
+  --nac-hud-text: #1a2430;
+  --nac-heat-lightness: 36%;
+  --nac-good: #15803d;
+  --nac-warn: #b45309;
+  --nac-bad: #b91c1c;
+}
+.nac-root *,
+.nac-root *::before,
+.nac-root *::after {
+  box-sizing: border-box;
+}
+
+.nac-muted {
+  color: var(--nac-muted);
+  font-size: 12px;
+}
+
+.nac-btn {
+  appearance: none;
+  border: 1px solid var(--nac-border);
+  background: var(--nac-surface-2);
+  color: var(--nac-text);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.nac-btn:hover {
+  border-color: var(--nac-accent);
+}
+.nac-btn-primary {
+  background: var(--nac-accent);
+  border-color: var(--nac-accent);
+  color: #fff;
+}
+.nac-btn-danger {
+  background: transparent;
+  border-color: var(--nac-red);
+  color: var(--nac-red);
+}
+
+/* Wizard */
+.nac-wizard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: 24px;
+}
+.nac-wizard-card {
+  width: 100%;
+  max-width: 420px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  background: var(--nac-surface);
+  border: 1px solid var(--nac-border);
+  border-radius: 14px;
+  padding: 20px;
+}
+.nac-routes-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.nac-steps {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nac-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--nac-muted);
+}
+.nac-step-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--nac-border);
+  flex-shrink: 0;
+}
+.nac-step.is-done .nac-step-dot {
+  background: var(--nac-green);
+}
+.nac-step.is-active .nac-step-dot {
+  background: var(--nac-accent);
+  animation: nac-pulse 1s ease-in-out infinite;
+}
+.nac-step.is-active .nac-step-label,
+.nac-step.is-done .nac-step-label {
+  color: var(--nac-text);
+}
+@keyframes nac-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(76, 139, 245, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(76, 139, 245, 0);
+  }
+}
+.nac-wizard-card h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+.nac-wizard-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.nac-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0;
+  font-size: 12px;
+  color: var(--nac-muted);
+}
+.nac-field input {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--nac-border);
+  background: var(--nac-surface-2);
+  color: var(--nac-text);
+  font-size: 13px;
+}
+.nac-error {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(220, 53, 69, 0.12);
+  border: 1px solid rgba(220, 53, 69, 0.4);
+  font-size: 12px;
+}
+.nac-routes {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nac-routes li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--nac-surface-2);
+  font-size: 12px;
+}
+.nac-routes li.is-ok {
+  border-left: 3px solid var(--nac-green);
+}
+.nac-routes li.is-bad {
+  border-left: 3px solid var(--nac-red);
+}
+.nac-routes li.is-warn {
+  border-left: 3px solid #fbbf24;
+}
+.nac-route-toggle {
+  display: flex;
+  align-items: center;
+}
+.nac-routing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.nac-segmented {
+  display: inline-flex;
+  border: 1px solid var(--nac-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.nac-segmented button {
+  border: none;
+  background: var(--nac-surface-2);
+  color: var(--nac-text);
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.nac-segmented button.is-active {
+  background: var(--nac-accent);
+  color: #fff;
+}
+.nac-route-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nac-route-meta {
+  color: var(--nac-muted);
+  white-space: nowrap;
+}
+
+/* Control — full-bleed camera with HUD overlays */
+.nac-control {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: #000;
+}
+.nac-stage {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+.nac-camera {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+.nac-camera-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.nac-camera-empty {
+  color: var(--nac-muted);
+  font-size: 13px;
+}
+.nac-camera-controls {
+  position: absolute;
+  right: 12px;
+  top: 60px;
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  z-index: 3;
+}
+.nac-camera-controls button {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--nac-hud-border);
+  background: var(--nac-hud-bg);
+  color: var(--nac-hud-text);
+  cursor: pointer;
+  font-size: 14px;
+  backdrop-filter: blur(8px);
+}
+.nac-camera-controls button:hover {
+  border-color: var(--nac-accent);
+}
+.nac-camera-tabs {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  z-index: 3;
+}
+.nac-camera-tabs button {
+  border: 1px solid var(--nac-hud-border);
+  background: var(--nac-hud-bg);
+  color: var(--nac-hud-text);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+.nac-camera-tabs button.is-active {
+  border-color: var(--nac-accent);
+  color: var(--nac-accent);
+}
+
+/* Top HUD */
+.nac-hud-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--nac-hud-text);
+  background: linear-gradient(to bottom, var(--nac-hud-bg), transparent);
+  backdrop-filter: blur(8px);
+  z-index: 5;
+}
+.nac-hud-btn {
+  border: 1px solid var(--nac-hud-border);
+  background: var(--nac-hud-bg);
+  color: var(--nac-hud-text);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+.nac-hud-btn:hover {
+  border-color: var(--nac-accent);
+}
+.nac-hud-btn-danger {
+  border-color: var(--nac-red);
+  color: var(--nac-red);
+}
+.nac-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nac-session {
+  color: var(--nac-muted);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+.nac-spacer {
+  flex: 1;
+}
+.nac-pads {
+  font-size: 12px;
+  color: var(--nac-muted);
+}
+.nac-mode {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.nac-mode.is-control {
+  background: rgba(40, 167, 69, 0.18);
+  color: var(--nac-green);
+}
+.nac-mode.is-view {
+  background: rgba(45, 125, 255, 0.18);
+  color: var(--nac-blue);
+}
+.nac-banner {
+  position: absolute;
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(251, 191, 36, 0.16);
+  color: #fbbf24;
+  font-size: 12px;
+  z-index: 6;
+  backdrop-filter: blur(8px);
+}
+
+/* Battery / current widgets */
+.nac-battery {
+  position: absolute;
+  left: 12px;
+  top: 56px;
+  display: flex;
+  gap: 8px;
+  z-index: 4;
+}
+.nac-battery-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--nac-hud-bg);
+  border: 1px solid var(--nac-hud-border);
+  backdrop-filter: blur(10px);
+  min-width: 64px;
+}
+.nac-battery-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--nac-muted);
+}
+.nac-battery-value {
+  font-size: 15px;
+  color: var(--nac-hud-text);
+}
+.nac-battery-bar {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  margin-top: 3px;
+}
+.nac-battery-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  transition: width 120ms linear, background 120ms linear;
+}
+.nac-battery-state {
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.nac-battery-state.is-charging {
+  color: var(--nac-good);
+}
+.nac-battery-state.is-discharging {
+  color: var(--nac-warn);
+}
+.nac-battery-state.is-idle {
+  color: var(--nac-muted);
+}
+
+/* Popups (metrics / actions) */
+.nac-popup {
+  position: absolute;
+  top: 56px;
+  right: 12px;
+  bottom: 12px;
+  width: 320px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--nac-hud-bg);
+  border: 1px solid var(--nac-hud-border);
+  backdrop-filter: blur(16px);
+  z-index: 20;
+  overflow: hidden;
+}
+.nac-popup-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--nac-hud-border);
+}
+.nac-popup-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+.nac-metric-group {
+  margin-bottom: 10px;
+}
+.nac-metric-group h5 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--nac-muted);
+}
+.nac-metric-group-control h5 {
+  color: var(--nac-green);
+}
+.nac-metric-group-config h5 {
+  color: #fbbf24;
+}
+.nac-metric-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nac-metric-group li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.nac-metric-group li:hover,
+.nac-metric-group li.is-selected {
+  background: rgba(255, 255, 255, 0.08);
+}
+.nac-metric-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nac-action-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+/* Glass viz overlay */
+.nac-viz-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 25;
+}
+.nac-viz-card {
+  width: 340px;
+  max-width: calc(100% - 32px);
+  border-radius: 14px;
+  background: var(--nac-hud-bg);
+  border: 1px solid var(--nac-hud-border);
+  backdrop-filter: blur(18px);
+  padding: 12px;
+  color: var(--nac-hud-text);
+}
+.nac-viz-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.nac-viz-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nac-viz-stat strong {
+  font-size: 28px;
+}
+.nac-spark {
+  color: var(--nac-accent);
+  width: 100%;
+  height: 56px;
+}
+.nac-spark-empty {
+  color: var(--nac-muted);
+  font-size: 12px;
+}
+
+/* Controller toolbar */
+.nac-ctl-toolbar {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  z-index: 6;
+}
+.nac-hud-btn.is-active {
+  border-color: var(--nac-accent);
+  color: var(--nac-accent);
+}
+
+/* Controller (Xbox layout) — floats over the camera, no box */
+.nac-ctl {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.nac-ctl > * {
+  pointer-events: auto;
+}
+.nac-ctl-left {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+}
+.nac-ctl-right {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+}
+.nac-ctl-top-left {
+  position: absolute;
+  left: 16px;
+  /* Below the battery/current cards (top: 56px) so they never overlap. */
+  top: 116px;
+  display: flex;
+  gap: 8px;
+}
+.nac-ctl-top-right {
+  position: absolute;
+  right: 16px;
+  top: 116px;
+  display: flex;
+  gap: 8px;
+}
+.nac-ctl-center {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+}
+.nac-ctl-stick {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.28));
+  border: 1px solid var(--nac-hud-border);
+  backdrop-filter: blur(8px);
+  touch-action: none;
+  user-select: none;
+}
+.nac-ctl-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  margin: -26px 0 0 -26px;
+  border-radius: 50%;
+  background: var(--nac-accent);
+  opacity: 0.85;
+  pointer-events: none;
+  transition: transform 60ms linear;
+}
+.nac-ctl-label {
+  position: absolute;
+  left: 50%;
+  bottom: -18px;
+  transform: translateX(-50%);
+  font-size: 10px;
+  color: var(--nac-muted);
+  white-space: nowrap;
+}
+.nac-ctl-btn {
+  min-width: 52px;
+  height: 52px;
+  padding: 0 10px;
+  border-radius: 50%;
+  border: 1px solid var(--nac-hud-border);
+  background: var(--nac-hud-bg);
+  color: var(--nac-hud-text);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  touch-action: none;
+  backdrop-filter: blur(8px);
+}
+.nac-ctl-btn.is-pressed {
+  background: var(--nac-accent);
+  border-color: var(--nac-accent);
+  color: #fff;
+}
+.nac-ctl-btn.is-a {
+  background: rgba(40, 167, 69, 0.25);
+}
+.nac-ctl-btn.is-b {
+  background: rgba(220, 53, 69, 0.25);
+}
+.nac-ctl-btn.is-x {
+  background: rgba(45, 125, 255, 0.25);
+}
+.nac-ctl-btn.is-y {
+  background: rgba(251, 191, 36, 0.25);
+}
+.nac-ctl-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.nac-ctl-face-row {
+  display: flex;
+  gap: 6px;
+}
+.nac-ctl-dpad {
+  position: relative;
+  width: 108px;
+  height: 108px;
+}
+.nac-ctl-dpad .is-dpad {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.nac-ctl-dpad .is-up {
+  left: 36px;
+  top: 0;
+}
+.nac-ctl-dpad .is-down {
+  left: 36px;
+  bottom: 0;
+}
+.nac-ctl-dpad .is-left {
+  left: 0;
+  top: 36px;
+}
+.nac-ctl-dpad .is-right {
+  right: 0;
+  top: 36px;
+}
+
+/* Auto pad */
+.nac-ctl-auto {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  pointer-events: auto;
+}
+.nac-ctl-auto-btn {
+  border-radius: 10px;
+  min-width: 64px;
+  height: 44px;
+}
+.nac-ctl-auto-axis {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--nac-hud-bg);
+  border: 1px solid var(--nac-hud-border);
+  backdrop-filter: blur(8px);
+  min-width: 120px;
+}
+.nac-ctl-auto-axis input {
+  width: 100%;
+}
+.nac-ctl-auto-empty {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+}
+
+/* Settings wizard */
+.nac-settings {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--nac-bg);
+}
+.nac-settings-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--nac-border);
+  background: var(--nac-surface);
+}
+.nac-settings-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.nac-settings-nav {
+  width: 180px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--nac-border);
+  background: var(--nac-surface);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nac-settings-nav-item {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--nac-text);
+  cursor: pointer;
+  font-size: 13px;
+}
+.nac-settings-nav-item.is-active {
+  background: var(--nac-surface-2);
+  border-color: var(--nac-border);
+}
+.nac-settings-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+}
+.nac-settings-section h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.nac-settings-section h4 {
+  margin: 16px 0 6px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--nac-muted);
+}
+
+/* Mobile-first: full-width popups and slightly smaller controls. */
+@media (max-width: 900px), (orientation: portrait) {
+  .nac-popup {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    top: 56px;
+  }
+  .nac-ctl-stick {
+    width: 104px;
+    height: 104px;
+  }
+  .nac-ctl-stick-knob {
+    width: 46px;
+    height: 46px;
+    margin: -23px 0 0 -23px;
+  }
+  .nac-ctl-btn {
+    min-width: 46px;
+    height: 46px;
+  }
+  .nac-ctl-dpad {
+    width: 96px;
+    height: 96px;
+  }
+  .nac-ctl-dpad .is-dpad {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+  }
+  .nac-ctl-dpad .is-up {
+    left: 32px;
+  }
+  .nac-ctl-dpad .is-down {
+    left: 32px;
+  }
+  .nac-ctl-dpad .is-left {
+    top: 32px;
+  }
+  .nac-ctl-dpad .is-right {
+    top: 32px;
+  }
+  .nac-battery {
+    top: 52px;
+  }
+}
