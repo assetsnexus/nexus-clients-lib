@@ -36,6 +36,8 @@ export type LiveSessionRecord = {
   assetId: string
   assetName?: string
   blueprintId?: string
+  clusterId?: string
+  placementId?: string
   sessionId?: string
   baseUrl?: string
   /** Best/current route discovered by the owning tab. */
@@ -50,6 +52,8 @@ export type LiveSessionRecord = {
   controllerModeId?: string
   /** Cache key for the 3D/VR blueprint model. */
   modelCacheKey?: string
+  /** Which client surface owns the session (`portal` chip vs the control page). */
+  owner?: 'portal' | 'page'
   status: SessionStatus
   ownerTabId: string
   startedAt: number
@@ -194,19 +198,32 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
     }
   }
 
-  function mergeRemote(rows: unknown): void {
+  function mergeRemote(rows: unknown, fromTabId?: string): void {
     if (!Array.isArray(rows)) return
     let changed = false
+    const seen = new Set<string>()
     for (const row of rows) {
       if (!row || typeof row !== 'object') continue
       const rec = row as LiveSessionRecord
       if (!rec.assetId) continue
       const id = String(rec.assetId)
+      seen.add(id)
       const existing = sessions.get(id)
       // Last-write-wins by updatedAt; a remote release removes the row.
       if (!existing || (rec.updatedAt || 0) >= (existing.updatedAt || 0)) {
         sessions.set(id, { ...rec, assetId: id })
         changed = true
+      }
+    }
+    // The sender's snapshot is authoritative for the rows it owns: a row it
+    // owned that is absent from the snapshot was released (possibly from
+    // another tab), so drop it here too.
+    if (fromTabId) {
+      for (const [id, existing] of sessions) {
+        if (existing.ownerTabId === fromTabId && !seen.has(id)) {
+          sessions.delete(id)
+          changed = true
+        }
       }
     }
     if (changed) emit()
@@ -215,7 +232,7 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
   function onMessage(ev: { data: unknown }): void {
     const msg = ev && (ev.data as { kind?: string; from?: string; rows?: unknown })
     if (!msg || msg.kind !== 'sessions' || msg.from === tabId) return
-    mergeRemote(msg.rows)
+    mergeRemote(msg.rows, msg.from)
   }
 
   if (channel) {

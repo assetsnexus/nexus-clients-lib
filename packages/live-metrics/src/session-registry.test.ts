@@ -163,6 +163,9 @@ describe('session registry', () => {
           sessionId: 's9',
           baseUrl: 'https://edge',
           routeId: 'p2p-9',
+          clusterId: 'c1',
+          placementId: 'p1',
+          owner: 'page',
           startedAt: 500,
           updatedAt: 900,
           expiresAt: 1900,
@@ -171,6 +174,43 @@ describe('session registry', () => {
     })
     expect(registry.get('a9')?.ownerTabId).toBe('tab-b')
     expect(registry.activeForAsset('a9')?.routeId).toBe('p2p-9')
+    expect(registry.get('a9')?.clusterId).toBe('c1')
+    expect(registry.get('a9')?.placementId).toBe('p1')
+    expect(registry.get('a9')?.owner).toBe('page')
+  })
+
+  it('drops a row the owning tab released (cross-tab close)', () => {
+    const { registry, channel } = makeRegistry()
+    // Tab B announces two sessions.
+    channel.deliver({
+      kind: 'sessions',
+      from: 'tab-b',
+      rows: [
+        { assetId: 'a1', status: 'live', ownerTabId: 'tab-b', startedAt: 1, updatedAt: 1, expiresAt: 9999 },
+        { assetId: 'a2', status: 'live', ownerTabId: 'tab-b', startedAt: 1, updatedAt: 1, expiresAt: 9999 },
+      ],
+    })
+    expect(registry.get('a1')).not.toBeNull()
+    // Tab B releases a1: its next snapshot omits it.
+    channel.deliver({
+      kind: 'sessions',
+      from: 'tab-b',
+      rows: [{ assetId: 'a2', status: 'live', ownerTabId: 'tab-b', startedAt: 1, updatedAt: 2, expiresAt: 9999 }],
+    })
+    expect(registry.get('a1')).toBeNull()
+    expect(registry.get('a2')).not.toBeNull()
+  })
+
+  it('does not drop a local row when another tab omits it', () => {
+    const { registry, channel } = makeRegistry()
+    registry.register({ assetId: 'mine', status: 'live' })
+    channel.deliver({
+      kind: 'sessions',
+      from: 'tab-b',
+      rows: [{ assetId: 'theirs', status: 'live', ownerTabId: 'tab-b', startedAt: 1, updatedAt: 1, expiresAt: 9999 }],
+    })
+    // `mine` is owned by this tab, so tab-b's snapshot cannot remove it.
+    expect(registry.get('mine')).not.toBeNull()
   })
 
   it('ignores its own broadcast and keeps the newer row on conflict', () => {
