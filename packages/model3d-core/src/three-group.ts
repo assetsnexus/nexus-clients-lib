@@ -11,7 +11,7 @@ export interface ThreeLike {
   Mesh: new (geo: unknown, mat: unknown) => ThreeObject;
   BoxGeometry: new (w: number, h: number, d: number) => unknown;
   SphereGeometry: new (r: number, w: number, h: number) => unknown;
-  CylinderGeometry: new (rt: number, rb: number, h: number, seg: number) => unknown;
+  CylinderGeometry: new (rt: number, rb: number, h: number, seg: number, heightSeg?: number, openEnded?: boolean) => unknown;
   MeshStandardMaterial: new (params: Record<string, unknown>) => unknown;
   DoubleSide: number;
   Vector3?: new (x?: number, y?: number, z?: number) => {
@@ -66,6 +66,9 @@ function addShape(THREE: ThreeLike, shape: ShapeDef, opts: BuildModelOptions): T
     interfaceId: shape.linkedInterfaceIds[0] || undefined,
     editable: shape.type !== 'model' && shape.type !== 'cad_ref' && shape.type !== 'component_ref',
     textureUrl: shape.material.textureFileId && opts.resolveTextureUrl ? opts.resolveTextureUrl(shape.material.textureFileId) : null,
+    ...(shape.slotInstanceId ? { slotInstanceId: shape.slotInstanceId } : {}),
+    ...(shape.componentProductId ? { componentId: shape.componentProductId } : {}),
+    ...(shape.componentSlotId ? { slotId: shape.componentSlotId } : {}),
   };
   const p = shape.positionMm;
   group.position.set(p.x * UNIT, p.y * UNIT, p.z * UNIT);
@@ -81,8 +84,15 @@ function addShape(THREE: ThreeLike, shape: ShapeDef, opts: BuildModelOptions): T
   } else if (shape.type === 'cylinder' || shape.type === 'disk' || shape.type === 'tube') {
     const radius = (d.radiusMm || d.outerRadiusMm || 50) * UNIT;
     const height = (shape.type === 'disk' ? d.thicknessMm : d.heightMm || 100) * UNIT;
-    const geo = new THREE.CylinderGeometry(radius, radius, height, 24);
-    mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial(materialParams(shape)));
+    // A `tube` with an inner radius is a hollow shell (open-ended, double-sided) so
+    // connectors read as semi-empty inside instead of solid blocks.
+    const hollow = shape.type === 'tube' && Number(d.innerRadiusMm) > 0;
+    const geo = hollow
+      ? new THREE.CylinderGeometry(radius, radius, height, 24, 1, true)
+      : new THREE.CylinderGeometry(radius, radius, height, 24);
+    const params = materialParams(shape);
+    if (hollow) params.side = THREE.DoubleSide;
+    mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial(params));
     mesh.rotation.x = Math.PI / 2;
   } else if (shape.type === 'prism' && shape.profile) {
     const depth = shape.profile.depthMm * UNIT;
