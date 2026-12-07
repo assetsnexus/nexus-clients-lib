@@ -2670,6 +2670,82 @@
   background: color-mix(in srgb, var(--nx-chat-accent) 14%, transparent);
 }
 
+.nexus-chat__app-agents {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px 8px;
+  border-bottom: 1px solid var(--nx-chat-border);
+  background: color-mix(in srgb, var(--nx-chat-accent) 5%, transparent);
+}
+
+.nexus-chat__app-agents-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--nx-chat-muted);
+  padding: 0 2px 2px;
+}
+
+.nexus-chat__app-agent-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 6px 6px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.nexus-chat__app-agent-row:hover {
+  background: color-mix(in srgb, var(--nx-chat-accent) 12%, transparent);
+}
+
+.nexus-chat__app-agent-avatar {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--nx-chat-surface);
+  border: 1px solid var(--nx-chat-border);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nexus-chat__app-agent-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.nexus-chat__app-agent-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nexus-chat__app-agent-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nexus-chat__app-agent-hint {
+  font-size: 11px;
+  color: var(--nx-chat-muted);
+}
+
 .nexus-chat__inbox-list {
   overflow: auto;
   flex: 1;

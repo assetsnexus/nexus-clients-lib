@@ -44,6 +44,39 @@ const FILTERS: Array<{ id: KindFilter; label: string }> = [
 /** New-conversation menu entries, mirroring the portal's `new-*` events. */
 export type NewConversationKind = 'new-agent' | 'new-dm' | 'new-group';
 
+/**
+ * An app's own agent to surface above the conversation list. The host passes
+ * the virtual employee id (and optional label/avatar); the inbox links it to
+ * the latest conversation with that agent, or starts a new one.
+ */
+export type AppAgentHighlight = {
+  /** Region virtual employee id of the app's own agent. */
+  virtualEmployeeId: string;
+  /** Optional sidecar agent id, when the host already has it. */
+  agentId?: string;
+  /** Host label; falls back to the server agent name. */
+  displayName?: string;
+  /** Host avatar; falls back to the server avatar. */
+  avatarUrl?: string;
+};
+
+/** The most recent row for an app agent, or null when there is no thread yet. */
+export function latestRowForAppAgent(
+  rows: InboxRow[],
+  agent: AppAgentHighlight,
+): InboxRow | null {
+  const veId = String(agent.virtualEmployeeId || '').trim();
+  const agentId = String(agent.agentId || '').trim();
+  let best: InboxRow | null = null;
+  for (const row of rows) {
+    const matchesVe = veId && String(row.virtualEmployeeId || '').trim() === veId;
+    const matchesAgent = agentId && String(row.agentId || '').trim() === agentId;
+    if (!matchesVe && !matchesAgent) continue;
+    if (!best || row.updatedAt > best.updatedAt) best = row;
+  }
+  return best;
+}
+
 // Re-exported so existing consumers can keep importing the action type from here.
 export type { InboxRowAction } from '../inbox/rowActions.js';
 
@@ -91,6 +124,13 @@ export type ConversationInboxProps = {
   onNewConversation?: (kind: NewConversationKind) => void;
   /** Rename / archive / delete / reset / leave a row. */
   onRowAction?: (action: InboxRowAction, row: InboxRow) => void;
+  /**
+   * The app's own agents, shown in a section above the list. Each links to the
+   * latest conversation with that agent, or starts a new one.
+   */
+  appAgents?: AppAgentHighlight[];
+  /** Open the latest thread for an app agent, or start a new one when null. */
+  onOpenAppAgent?: (agent: AppAgentHighlight, latestRow: InboxRow | null) => void;
 };
 
 const LATEST_ONLY_KEY = 'anx-chat-session-list:latest-only';
@@ -391,6 +431,49 @@ export function ConversationInbox(props: ConversationInboxProps) {
           Latest
         </button>
       </div>
+
+      {props.appAgents && props.appAgents.length ? (
+        <div className="nexus-chat__app-agents" role="list" aria-label="App's agents">
+          <div className="nexus-chat__app-agents-title">App's agents</div>
+          {props.appAgents.map((agent) => {
+            const latest = latestRowForAppAgent(props.rows, agent);
+            const name = agent.displayName || latest?.agentName || 'Agent';
+            const avatar = agent.avatarUrl || latest?.avatarUrl || '';
+            return (
+              <button
+                key={agent.virtualEmployeeId}
+                type="button"
+                role="listitem"
+                className="nexus-chat__app-agent-row"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onOpenAppAgent?.(agent, latest);
+                }}
+              >
+                <span className="nexus-chat__app-agent-avatar">
+                  {avatar ? (
+                    <CachedAvatarImage
+                      src={avatar}
+                      alt=""
+                      fallback={conversationInitials(name)}
+                    />
+                  ) : (
+                    <span className="nexus-chat__session-initials">
+                      {conversationInitials(name)}
+                    </span>
+                  )}
+                </span>
+                <span className="nexus-chat__app-agent-body">
+                  <span className="nexus-chat__app-agent-name">{name}</span>
+                  <span className="nexus-chat__app-agent-hint">
+                    {latest ? 'Open latest' : 'Start chat'}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       {props.error ? (
         <div className="nexus-chat__banner" role="alert">

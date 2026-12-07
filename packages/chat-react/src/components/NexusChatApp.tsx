@@ -134,7 +134,12 @@ import {
 import { ConfigSheet } from './config/ConfigSheet.js';
 import type { ViewerFileRef } from '../viewer/load-preview.js';
 import type { ChatIdentitySession } from '../bridge/host-bridge.js';
-import { ConversationInbox, type InboxRowAction, type NewConversationKind } from './ConversationInbox.js';
+import {
+  ConversationInbox,
+  type AppAgentHighlight,
+  type InboxRowAction,
+  type NewConversationKind,
+} from './ConversationInbox.js';
 import { ContactPickerOverlay, type ContactPickerSelection, type PickerLastChat } from '../inbox/ContactPickerOverlay.js';
 import { loadPickerApps } from '../inbox/pickerApps.js';
 import type { PickerApp } from '../inbox/pickerContacts.js';
@@ -255,6 +260,11 @@ export type NexusChatAppProps = {
    * Other agents, people, and groups stay visible.
    */
   highlightAgentId?: string | null;
+  /**
+   * The app's own agents, shown in a section above the conversation list. Each
+   * links to the latest conversation with that agent, or starts a new one.
+   */
+  appAgents?: AppAgentHighlight[];
   /**
    * `sidebar` is the portal list. `hidden` is a locked column with no list.
    * `drawer` keeps the column and opens the same list, filtered to `lockedAgent`.
@@ -430,6 +440,7 @@ function mapDataAccessInfo(info: unknown): DataAccessPromptModel | null {
 }
 
 const EMPTY_IDENTITIES: ChatIdentitySession[] = [];
+const EMPTY_APP_AGENTS: AppAgentHighlight[] = [];
 
 /**
  * A host command client rejects when Nexus has no session for this user (the
@@ -499,6 +510,7 @@ export function NexusChatApp({
   agentTarget = null,
   lockedAgent: lockedAgentProp = null,
   highlightAgentId = null,
+  appAgents = EMPTY_APP_AGENTS,
   conversationList,
   pageContext = null,
   tools: toolsProp,
@@ -1850,6 +1862,46 @@ export function NexusChatApp({
     [chat, reloadLists],
   );
 
+  /**
+   * App's-agents section: open the latest thread with the app's own agent, or
+   * start a new one when there is no thread yet. The agent is resolved from the
+   * live contact list (the app passes only its virtual employee id).
+   */
+  const handleOpenAppAgent = useCallback(
+    async (agent: AppAgentHighlight, latestRow: InboxRow | null) => {
+      if (latestRow) {
+        await openInboxRow(latestRow);
+        return;
+      }
+      const veId = String(agent.virtualEmployeeId || '').trim();
+      const agentId = String(agent.agentId || '').trim();
+      const contact = state.contacts.find(
+        (item) =>
+          (veId && String(item.virtualEmployeeId || '').trim() === veId) ||
+          (agentId && String(item.agentId || '').trim() === agentId) ||
+          (veId && String(item.id || '').trim() === veId),
+      );
+      if (!contact) {
+        setNewConversationError('This app agent is not available yet.');
+        return;
+      }
+      setNewConversationSaving(true);
+      setNewConversationError(null);
+      try {
+        await startAgentThread(chat, contact, { title: agent.displayName });
+        setActiveInboxId(null);
+        await reloadLists();
+      } catch (error) {
+        setNewConversationError(
+          error instanceof Error ? error.message : 'Could not start the conversation',
+        );
+      } finally {
+        setNewConversationSaving(false);
+      }
+    },
+    [chat, state.contacts, openInboxRow, reloadLists],
+  );
+
   /** Load the installed apps + their agents while the agent picker is open. */
   const contactsRef = useRef(state.contacts);
   contactsRef.current = state.contacts;
@@ -2310,6 +2362,8 @@ export function NexusChatApp({
           onOpenArchived={() => setInboxArchived((prev) => !prev)}
           onNewConversation={handleNewConversation}
           onRowAction={(action, row) => void handleRowAction(action, row)}
+          appAgents={appAgents}
+          onOpenAppAgent={(agent, latestRow) => void handleOpenAppAgent(agent, latestRow)}
         />
       </aside>
     </div>
@@ -2735,6 +2789,8 @@ export function NexusChatApp({
                 onOpenArchived={() => setInboxArchived((prev) => !prev)}
                 onNewConversation={handleNewConversation}
                 onRowAction={(action, row) => void handleRowAction(action, row)}
+                appAgents={appAgents}
+                onOpenAppAgent={(agent, latestRow) => void handleOpenAppAgent(agent, latestRow)}
               />
               {/* Entry points below the list (portal `#sidebar-main`): the
                   directory starts a NEW DM, the rooms panel resumes a room. */}
