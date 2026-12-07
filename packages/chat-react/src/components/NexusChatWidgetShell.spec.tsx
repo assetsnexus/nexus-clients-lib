@@ -103,4 +103,20 @@ describe('NexusChatWidgetShell', () => {
     act(() => fab.click());
     expect(readChatShellState('test-shell-2').open).toBeUndefined();
   });
+
+  it('persists the open state when the host controls open', () => {
+    const onOpenChange = vi.fn();
+    render({ defaultMode: 'floating', storageKey: 'test-shell-3', open: false, onOpenChange });
+    expect(readChatShellState('test-shell-3').open).toBe(false);
+
+    // The host opens the chat (controlled prop flips to true).
+    render({ defaultMode: 'floating', storageKey: 'test-shell-3', open: true, onOpenChange });
+    expect(readChatShellState('test-shell-3').open).toBe(true);
+
+    // A reload seeds the host from the persisted flag.
+    act(() => root.unmount());
+    root = createRoot(container);
+    render({ defaultMode: 'floating', storageKey: 'test-shell-3', open: true, onOpenChange });
+    expect(container.querySelector('.nexus-chat-widget-shell__panel')).not.toBeNull();
+  });
 });
