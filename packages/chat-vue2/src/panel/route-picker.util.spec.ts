@@ -11,7 +11,7 @@ import {
 
 describe('route-picker.util', () => {
   it('labels a route by its url without the scheme', () => {
-    expect(routeLabel({ url: 'https://alexlab-ws-i9:30400' })).toBe('alexlab-ws-i9:30400');
+    expect(routeLabel({ url: 'https://region.example.com:30400' })).toBe('region.example.com:30400');
     expect(routeLabel({ url: 'https://x:1', label: 'Local' })).toBe('Local');
   });
 

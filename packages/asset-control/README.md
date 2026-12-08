@@ -23,7 +23,7 @@ const session = createAssetSession({
   sendCommand: (command, payload) => bridge.sendCommand(command, payload),
   fetchJson: createBrowserFetch(),
   openSocket: createBrowserSocket,
-  edgeUrl: 'https://alexlab-ws-i9:28680', // optional; auto-discovered when empty
+  edgeUrl: 'https://edge.example.com:28680', // optional; auto-discovered when empty
 })
 
 await session.connect()

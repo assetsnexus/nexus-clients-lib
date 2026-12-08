@@ -83,11 +83,11 @@ describe('ElevationRequiredError', () => {
       elevationRequestId: 'req-9',
     });
     const url = error.buildRedirectUrl({
-      portalOrigin: 'https://alexlab-ws-i9:3002',
+      portalOrigin: 'https://portal.example.com:3002',
       returnTo: 'http://localhost:5173/app',
     });
     expect(url).toBe(
-      'https://alexlab-ws-i9:3002/oauth/permission-requests/req-9?return_to=http%3A%2F%2Flocalhost%3A5173%2Fapp',
+      'https://portal.example.com:3002/oauth/permission-requests/req-9?return_to=http%3A%2F%2Flocalhost%3A5173%2Fapp',
     );
     expect(parsePermissionRequestReturn('http://localhost:5173/app?permission_request=req-9&status=approved')).toEqual({
       requestId: 'req-9',
