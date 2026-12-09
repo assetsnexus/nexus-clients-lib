@@ -43,6 +43,7 @@
     "@nexus/character-kit": "*",
     "@nexus/character-react": "*",
     "@nexus/chat-core": "*",
+    "@nexus/work-core": "*",
     "@nexus/chat-home": "*",
     "@nexus/theme": "*",
     "@nexus/wake-word": "*",
@@ -66,6 +67,7 @@
   },
   "devDependencies": {
     "@nexus/chat-core": "file:../chat-core",
+    "@nexus/work-core": "file:../work-core",
     "@nexus/chat-home": "file:../chat-home",
     "@nexus/theme": "file:../theme",
     "@types/qrcode": "^1.5.6",

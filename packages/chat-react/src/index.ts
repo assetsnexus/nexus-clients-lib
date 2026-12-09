@@ -363,3 +363,6 @@ export {
   type VoiceInterruptPolicy,
 } from './chrome/voice-interrupt.js';
 export { createAutoSpeakQueue, type AutoSpeakQueue, type AutoSpeakController } from './chrome/auto-speak.js';
+
+// Work trash widget (tasks/projects soft delete).
+export { WorkTrashList, type WorkTrashListProps } from './work/WorkTrashList.js';
