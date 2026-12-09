@@ -266,3 +266,6 @@ export function activePhoneChipProps(surface: {
     label: surface?.label || '',
   };
 }
+
+// Work trash widget (tasks/projects soft delete).
+export { default as WorkTrashList } from './work/WorkTrashList.vue';
