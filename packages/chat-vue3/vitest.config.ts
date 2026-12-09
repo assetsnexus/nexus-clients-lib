@@ -13,6 +13,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@nexus/chat-core': resolve(__dirname, '../chat-core/src/index.ts'),
+      '@nexus/work-core': resolve(__dirname, '../work-core/src/index.ts'),
     },
   },
 });

@@ -12,12 +12,13 @@ export default defineConfig({
       fileName: (format) => (format === 'es' ? 'index.js' : 'index.cjs'),
     },
     rollupOptions: {
-      external: ['vue', '@nexus/chat-core', 'marked', 'dompurify'],
+      external: ['vue', '@nexus/chat-core', '@nexus/work-core', 'marked', 'dompurify'],
       output: {
         exports: 'named',
         globals: {
           vue: 'Vue',
           '@nexus/chat-core': 'NexusChatCore',
+          '@nexus/work-core': 'NexusWorkCore',
           marked: 'marked',
           dompurify: 'DOMPurify',
         },
