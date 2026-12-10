@@ -1406,3 +1406,26 @@ body {
   transition: width 0.2s ease-out;
 }
 .audio-meter-fill.speaker { background: #4f9cf9; }
+
+/* Login method cards (QR / Bluetooth / NFC). */
+.login-methods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.login-method {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+}
+.login-method-title { font-weight: 600; font-size: 0.85rem; }
+.login-method-hint { font-size: 0.7rem; color: var(--muted); }
