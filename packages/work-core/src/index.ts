@@ -5,6 +5,7 @@ export * from './view-model';
 export * from './status';
 export * from './rank';
 export * from './board';
+export * from './gantt';
 export * from './automation';
 export * from './role';
 export * from './draft';

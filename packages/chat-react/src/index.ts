@@ -462,3 +462,17 @@ export {
   type WorkPhaseBoardProps,
   type WorkPhaseBoardTask,
 } from './work/WorkPhaseBoard.js';
+export {
+  WorkGanttChart,
+  type WorkGanttChartProps,
+} from './work/WorkGanttChart.js';
+export {
+  WorkSearchPreview,
+  type WorkSearchPreviewProps,
+  type WorkSearchResultRow,
+} from './work/WorkSearchPreview.js';
+export {
+  WorkPerspectiveSwitcher,
+  type WorkPerspectiveSwitcherProps,
+  type WorkPerspectiveOption,
+} from './work/WorkPerspectiveSwitcher.js';
