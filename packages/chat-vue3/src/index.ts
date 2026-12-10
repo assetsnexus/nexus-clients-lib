@@ -240,3 +240,5 @@ export { default as NotesPanel } from './work/NotesPanel.vue';
 export { default as TaskDetail } from './work/TaskDetail.vue';
 export { default as ProjectDetail } from './work/ProjectDetail.vue';
 export { default as WorkExternalSourcePicker } from './work/WorkExternalSourcePicker.vue';
+export { default as WorkAgentRoleBadge } from './work/WorkAgentRoleBadge.vue';
+export { default as WorkAutomationStatusBadge } from './work/WorkAutomationStatusBadge.vue';
