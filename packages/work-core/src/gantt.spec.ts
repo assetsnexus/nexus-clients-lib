@@ -54,3 +54,31 @@ describe('buildGanttRows', () => {
     expect(model.range).toBeNull();
   });
 });
+
+import { ganttToCsv } from './gantt';
+
+describe('ganttToCsv', () => {
+  it('renders a header and one row per task with planned/actual/baseline dates', () => {
+    const model = buildGanttRows(
+      [
+        {
+          id: 't1',
+          title: 'A, with comma',
+          startDate: '2026-01-01',
+          dueDate: '2026-01-10',
+          createdAt: '2026-01-02',
+          completedAt: '2026-01-12',
+        },
+      ],
+      { baseline: { entries: [{ taskId: 't1', startDate: '2026-01-01', dueDate: '2026-01-08' }] } },
+    );
+    const csv = ganttToCsv(model);
+    const lines = csv.split('\n');
+    expect(lines[0]).toContain('plannedStart');
+    expect(lines[1]).toContain('2026-01-01');
+    expect(lines[1]).toContain('2026-01-12');
+    expect(lines[1]).toContain('2026-01-08');
+    // A comma in the title is quoted.
+    expect(lines[1]).toContain('"A, with comma"');
+  });
+});

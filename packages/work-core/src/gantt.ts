@@ -154,3 +154,47 @@ export function buildGanttRows(
 
   return { rows, range: min && max ? { start: min, end: max } : null, phases };
 }
+
+function isoDay(d?: Date | null): string {
+  return d ? d.toISOString().slice(0, 10) : '';
+}
+
+function csvCell(v: string): string {
+  return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
+/**
+ * Render a Gantt model as CSV (report generation). The same rows the chart
+ * renders, so a report never drifts from the view.
+ */
+export function ganttToCsv(model: GanttModel): string {
+  const header = [
+    'id',
+    'title',
+    'phase',
+    'plannedStart',
+    'plannedEnd',
+    'actualStart',
+    'actualEnd',
+    'baselineStart',
+    'baselineEnd',
+    'status',
+    'priority',
+    'assignee',
+  ];
+  const rows = model.rows.map((r) => [
+    r.id,
+    r.title,
+    r.phaseName || '',
+    isoDay(r.planned?.start),
+    isoDay(r.planned?.end),
+    isoDay(r.actual?.start),
+    isoDay(r.actual?.end),
+    isoDay(r.baseline?.start),
+    isoDay(r.baseline?.end),
+    r.status || '',
+    r.priority || '',
+    r.assignee || '',
+  ]);
+  return [header, ...rows].map((row) => row.map((c) => csvCell(String(c))).join(',')).join('\n');
+}
