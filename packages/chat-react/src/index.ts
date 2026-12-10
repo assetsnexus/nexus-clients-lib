@@ -414,3 +414,18 @@ export {
   type WorkRequestQueueProps,
   type WorkRequestRow,
 } from './work/WorkRequestQueue.js';
+export {
+  WorkBoard,
+  type WorkBoardProps,
+  type WorkBoardTask,
+  type WorkBoardDropRow,
+} from './work/WorkBoard.js';
+export { TaskList, type TaskListProps, type TaskListRow } from './work/TaskList.js';
+export { ProjectList, type ProjectListProps, type ProjectListRow } from './work/ProjectList.js';
+export { WorkHistory, type WorkHistoryProps, type WorkHistoryEvent } from './work/WorkHistory.js';
+export {
+  WorkExternalBindingBadge,
+  type WorkExternalBindingBadgeProps,
+  type WorkExternalBindingLike,
+} from './work/WorkExternalBindingBadge.js';
+export { NotesPanel, type NotesPanelProps, type NoteRow } from './work/NotesPanel.js';

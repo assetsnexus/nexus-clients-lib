@@ -4,6 +4,7 @@ export * from './visibility';
 export * from './view-model';
 export * from './status';
 export * from './rank';
+export * from './board';
 export * from './draft';
 export * from './editor-ref';
 export * from './provenance';
