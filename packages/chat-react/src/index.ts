@@ -429,3 +429,23 @@ export {
   type WorkExternalBindingLike,
 } from './work/WorkExternalBindingBadge.js';
 export { NotesPanel, type NotesPanelProps, type NoteRow } from './work/NotesPanel.js';
+export {
+  TaskDetail,
+  type TaskDetailProps,
+  type TaskDetailTask,
+  type TaskCommentRow,
+} from './work/TaskDetail.js';
+export {
+  ProjectDetail,
+  type ProjectDetailProps,
+  type ProjectDetailProject,
+  type ProjectMilestoneRow,
+  type ProjectShareRow,
+} from './work/ProjectDetail.js';
+export {
+  WorkExternalSourcePicker,
+  type WorkExternalSourcePickerProps,
+  type WorkExternalSourceValue,
+  type ExternalSourceOption,
+  type WorkExternalMode,
+} from './work/WorkExternalSourcePicker.js';
