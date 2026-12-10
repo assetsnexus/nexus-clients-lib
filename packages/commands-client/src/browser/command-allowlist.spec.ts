@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   NEXUS_BROWSER_ALLOW_PREFIXES,
+  NEXUS_WORK_BROWSER_ALLOW_PREFIXES,
   createBrowserCommandAllowlist,
 } from './command-allowlist.js';
 
@@ -75,5 +76,22 @@ describe('browser command allowlist', () => {
   it('exposes the defaults for documentation', () => {
     expect(NEXUS_BROWSER_ALLOW_PREFIXES).toContain('anx.communicate.');
     expect(allowlist.deny).toContain('anx.oauth2.client.');
+  });
+
+  it('does not allow work prefixes by default', () => {
+    for (const command of ['anx.tasks.list', 'anx.projects.list', 'anx.notes.list']) {
+      expect(allowlist.check(command).allowed, command).toBe(false);
+    }
+  });
+
+  it('lets an app opt in to the work prefixes explicitly', () => {
+    const work = createBrowserCommandAllowlist({
+      allow: [...NEXUS_BROWSER_ALLOW_PREFIXES, ...NEXUS_WORK_BROWSER_ALLOW_PREFIXES],
+    });
+    expect(work.check('anx.tasks.list').allowed).toBe(true);
+    expect(work.check('anx.projects.create').allowed).toBe(true);
+    expect(work.check('anx.notes.list').allowed).toBe(true);
+    // The deny list still wins.
+    expect(work.check('anx.oauth2.client.rotate-secret').allowed).toBe(false);
   });
 });

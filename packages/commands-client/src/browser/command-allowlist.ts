@@ -48,6 +48,18 @@ export const NEXUS_BROWSER_ALLOW_PREFIXES: readonly string[] = [
 ];
 
 /**
+ * Opt-in work prefixes. Deliberately NOT in the default allowlist: tasks,
+ * projects and notes are cross-cutting personal data, so an app must add these
+ * explicitly (e.g. the DIYNexus reference app).
+ */
+export const NEXUS_WORK_BROWSER_ALLOW_PREFIXES: readonly string[] = [
+  'anx.tasks.',
+  'anx.projects.',
+  'anx.notes.',
+  'anx.work.',
+];
+
+/**
  * Never reachable from the browser, even inside an allowed prefix. These mint
  * or rotate credentials, move money, or manage the app's own registration.
  */

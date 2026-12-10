@@ -81,6 +81,7 @@ export {
   NEXUS_BROWSER_ALLOW_PREFIXES,
   NEXUS_BROWSER_DENY_EXACT,
   NEXUS_BROWSER_DENY_PREFIXES,
+  NEXUS_WORK_BROWSER_ALLOW_PREFIXES,
 } from '../browser/command-allowlist.js';
 export type {
   BrowserCommandAllowlist,
