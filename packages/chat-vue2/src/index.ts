@@ -278,3 +278,6 @@ export { default as VisibilityPicker } from './work/VisibilityPicker.vue';
 export { default as WorkAgentAssignDialog } from './work/WorkAgentAssignDialog.vue';
 export { default as WorkScrumSettingsPanel } from './work/WorkScrumSettingsPanel.vue';
 export { default as WorkProjectSettingsPanel } from './work/WorkProjectSettingsPanel.vue';
+export { default as DraftReviewQueue } from './work/DraftReviewQueue.vue';
+export { default as ShareDialog } from './work/ShareDialog.vue';
+export { default as WorkRequestQueue } from './work/WorkRequestQueue.vue';
