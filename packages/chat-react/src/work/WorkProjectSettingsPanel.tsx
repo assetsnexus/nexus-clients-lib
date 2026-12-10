@@ -15,6 +15,8 @@ import {
   type WorkThreadOption,
 } from './WorkAgentAssignDialog.js';
 import { WorkScrumSettingsPanel, type WorkScrumConfig } from './WorkScrumSettingsPanel.js';
+import { WorkAgentRoleBadge } from './WorkAgentRoleBadge.js';
+import { WorkAutomationStatusBadge } from './WorkAutomationStatusBadge.js';
 
 export interface WorkProjectAgentRow {
   id: string;
@@ -109,13 +111,9 @@ export function WorkProjectSettingsPanel({
             {agents.map((a) => (
               <li key={a.id} className="nexus-work-project-settings__agent">
                 <span className="nexus-work-project-settings__agent-name">{a.agentName}</span>
-                {a.role ? <span className="nexus-work-project-settings__agent-role">{a.role}</span> : null}
+                {a.role ? <WorkAgentRoleBadge role={{ role: a.role }} /> : null}
                 <span className="nexus-work-project-settings__agent-rights">{rightsLabel(a.rights)}</span>
-                <span
-                  className={`nexus-work-project-settings__agent-status nexus-work-project-settings__agent-status--${a.status}`}
-                >
-                  {a.status}
-                </span>
+                <WorkAutomationStatusBadge automation={{ status: a.status }} />
                 <button type="button" onClick={() => onRemoveAgent(a.id)}>
                   Remove
                 </button>
@@ -126,7 +124,9 @@ export function WorkProjectSettingsPanel({
       </section>
 
       <section className="nexus-work-project-settings__automation">
-        <h4>Automations</h4>
+        <h4>
+          Automations <WorkAutomationStatusBadge automation={automation} />
+        </h4>
         <label className="nexus-work-field">
           <span>Recap frequency</span>
           <select value={recap} onChange={(e) => setFrequency('recap', e.target.value)}>

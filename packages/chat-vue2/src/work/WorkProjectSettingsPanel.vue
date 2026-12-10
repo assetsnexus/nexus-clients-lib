@@ -9,16 +9,16 @@
       <ul v-else class="nexus-work-project-settings__agent-list">
         <li v-for="a in agents" :key="a.id" class="nexus-work-project-settings__agent">
           <span class="nexus-work-project-settings__agent-name">{{ a.agentName }}</span>
-          <span v-if="a.role" class="nexus-work-project-settings__agent-role">{{ a.role }}</span>
+          <work-agent-role-badge v-if="a.role" :role="{ role: a.role }" />
           <span class="nexus-work-project-settings__agent-rights">{{ rightsLabel(a.rights) }}</span>
-          <span :class="['nexus-work-project-settings__agent-status', `nexus-work-project-settings__agent-status--${a.status}`]">{{ a.status }}</span>
+          <work-automation-status-badge :automation="{ status: a.status }" />
           <button type="button" @click="$emit('remove-agent', a.id)">Remove</button>
         </li>
       </ul>
     </section>
 
     <section class="nexus-work-project-settings__automation">
-      <h4>Automations</h4>
+      <h4>Automations <work-automation-status-badge :automation="automation" /></h4>
       <label class="nexus-work-field">
         <span>Recap frequency</span>
         <select :value="frequencyValue(automation && automation.recap)" @change="setFrequency('recap', $event.target.value)">
@@ -61,10 +61,12 @@
 import { rightsLabel } from '@nexus/work-core'
 import WorkAgentAssignDialog from './WorkAgentAssignDialog.vue'
 import WorkScrumSettingsPanel from './WorkScrumSettingsPanel.vue'
+import WorkAgentRoleBadge from './WorkAgentRoleBadge.vue'
+import WorkAutomationStatusBadge from './WorkAutomationStatusBadge.vue'
 
 export default {
   name: 'WorkProjectSettingsPanel',
-  components: { WorkAgentAssignDialog, WorkScrumSettingsPanel },
+  components: { WorkAgentAssignDialog, WorkScrumSettingsPanel, WorkAgentRoleBadge, WorkAutomationStatusBadge },
   props: {
     agents: { type: Array, default: () => [] },
     automation: { type: Object, default: null },
