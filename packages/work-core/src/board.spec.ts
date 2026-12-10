@@ -25,3 +25,33 @@ describe('board helpers', () => {
     expect(row.rank > 'a' && row.rank < 'c').toBe(true);
   });
 });
+
+import { dropRowToPhase, groupByPhase } from './board';
+
+describe('phase board helpers', () => {
+  it('groups tasks into ordered phase columns with an unassigned bucket', () => {
+    const phases = [
+      { id: 'p2', name: 'Phase 2', order: 'b' },
+      { id: 'p1', name: 'Phase 1', order: 'a' },
+    ];
+    const tasks = [
+      { id: 't1', phaseId: 'p1', rank: 'b' },
+      { id: 't2', phaseId: 'p1', rank: 'a' },
+      { id: 't3', phaseId: 'p2', rank: 'a' },
+      { id: 't4', phaseId: null },
+      { id: 't5', phaseId: 'unknown' },
+    ];
+    const { phases: cols, unassigned } = groupByPhase(tasks, phases);
+    expect(cols.map((c) => c.id)).toEqual(['p1', 'p2']);
+    expect(cols[0].tasks.map((t) => t.id)).toEqual(['t2', 't1']);
+    expect(cols[1].tasks.map((t) => t.id)).toEqual(['t3']);
+    expect(unassigned.map((t) => t.id).sort()).toEqual(['t4', 't5']);
+  });
+
+  it('builds a drop row with phaseId and rank', () => {
+    const column = [{ id: 'x', rank: 'a' }, { id: 'y', rank: 'c' }];
+    const row = dropRowToPhase({ id: 'z', revision: 2 }, 'p1', 1, column);
+    expect(row).toMatchObject({ taskId: 'z', phaseId: 'p1', expectedRevision: 2 });
+    expect(row.rank > 'a' && row.rank < 'c').toBe(true);
+  });
+});

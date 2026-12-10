@@ -457,3 +457,8 @@ export {
   WorkAutomationStatusBadge,
   type WorkAutomationStatusBadgeProps,
 } from './work/WorkAutomationStatusBadge.js';
+export {
+  WorkPhaseBoard,
+  type WorkPhaseBoardProps,
+  type WorkPhaseBoardTask,
+} from './work/WorkPhaseBoard.js';
