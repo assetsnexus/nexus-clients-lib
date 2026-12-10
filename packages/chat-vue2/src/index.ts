@@ -281,3 +281,9 @@ export { default as WorkProjectSettingsPanel } from './work/WorkProjectSettingsP
 export { default as DraftReviewQueue } from './work/DraftReviewQueue.vue';
 export { default as ShareDialog } from './work/ShareDialog.vue';
 export { default as WorkRequestQueue } from './work/WorkRequestQueue.vue';
+export { default as WorkBoard } from './work/WorkBoard.vue';
+export { default as TaskList } from './work/TaskList.vue';
+export { default as ProjectList } from './work/ProjectList.vue';
+export { default as WorkHistory } from './work/WorkHistory.vue';
+export { default as WorkExternalBindingBadge } from './work/WorkExternalBindingBadge.vue';
+export { default as NotesPanel } from './work/NotesPanel.vue';
