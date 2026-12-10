@@ -398,3 +398,19 @@ export {
   type WorkProjectAgentRow,
   type WorkAutomationConfig,
 } from './work/WorkProjectSettingsPanel.js';
+export {
+  DraftReviewQueue,
+  type DraftReviewQueueProps,
+} from './work/DraftReviewQueue.js';
+export {
+  ShareDialog,
+  type ShareDialogProps,
+  type ShareDraft,
+  type ShareAccess,
+  type ShareAiAccess,
+} from './work/ShareDialog.js';
+export {
+  WorkRequestQueue,
+  type WorkRequestQueueProps,
+  type WorkRequestRow,
+} from './work/WorkRequestQueue.js';
