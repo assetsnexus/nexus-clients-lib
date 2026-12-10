@@ -449,3 +449,11 @@ export {
   type ExternalSourceOption,
   type WorkExternalMode,
 } from './work/WorkExternalSourcePicker.js';
+export {
+  WorkAgentRoleBadge,
+  type WorkAgentRoleBadgeProps,
+} from './work/WorkAgentRoleBadge.js';
+export {
+  WorkAutomationStatusBadge,
+  type WorkAutomationStatusBadgeProps,
+} from './work/WorkAutomationStatusBadge.js';

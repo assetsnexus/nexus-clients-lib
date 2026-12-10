@@ -46,3 +46,20 @@ describe('automation helpers', () => {
     expect(nextCeremony({})).toBeNull();
   });
 });
+
+import { automationStatusLabel, automationStatusTone } from './automation';
+
+describe('automation status badge', () => {
+  it('labels active, paused and archived', () => {
+    expect(automationStatusLabel({ status: 'active' })).toBe('Active');
+    expect(automationStatusLabel({ paused: true })).toBe('Paused');
+    expect(automationStatusLabel({ status: 'archived' })).toBe('Archived');
+    expect(automationStatusLabel(null)).toBe('Active');
+  });
+
+  it('maps status to tones', () => {
+    expect(automationStatusTone({ status: 'active' })).toBe('success');
+    expect(automationStatusTone({ paused: true })).toBe('warning');
+    expect(automationStatusTone({ status: 'archived' })).toBe('neutral');
+  });
+});

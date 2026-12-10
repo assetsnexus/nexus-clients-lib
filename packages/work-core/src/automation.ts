@@ -77,3 +77,24 @@ export function nextCeremony(
   }
   return best;
 }
+
+export type WorkAutomationStatusTone = 'success' | 'warning' | 'neutral';
+
+export interface WorkAutomationStatusLike {
+  status?: 'active' | 'paused' | 'archived' | null;
+  paused?: boolean;
+}
+
+/** A human label for an agent automation's status. */
+export function automationStatusLabel(input?: WorkAutomationStatusLike | null): string {
+  if (input?.status === 'archived') return 'Archived';
+  if (input?.paused === true || input?.status === 'paused') return 'Paused';
+  return 'Active';
+}
+
+/** A coarse tone for the automation status badge. */
+export function automationStatusTone(input?: WorkAutomationStatusLike | null): WorkAutomationStatusTone {
+  if (input?.status === 'archived') return 'neutral';
+  if (input?.paused === true || input?.status === 'paused') return 'warning';
+  return 'success';
+}

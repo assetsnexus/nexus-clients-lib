@@ -6,6 +6,7 @@ export * from './status';
 export * from './rank';
 export * from './board';
 export * from './automation';
+export * from './role';
 export * from './draft';
 export * from './editor-ref';
 export * from './provenance';
