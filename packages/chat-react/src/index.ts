@@ -366,3 +366,35 @@ export { createAutoSpeakQueue, type AutoSpeakQueue, type AutoSpeakController } f
 
 // Work trash widget (tasks/projects soft delete).
 export { WorkTrashList, type WorkTrashListProps } from './work/WorkTrashList.js';
+
+// Work widgets (tasks/projects): badges, agent assignment, project settings.
+export {
+  ProvenanceBadge,
+  EditorRefBadge,
+  FederationBadge,
+  VisibilityPicker,
+  VISIBILITY_OPTIONS,
+  type VisibilityPickerProps,
+} from './work/WorkBadges.js';
+export {
+  WorkAgentAssignDialog,
+  type WorkAgentAssignDialogProps,
+  type WorkAgentAssignmentDraft,
+  type WorkAgentOption,
+  type WorkRoleOption,
+  type WorkThreadOption,
+  type WorkAssignmentMode,
+  type WorkNotifyChannel,
+} from './work/WorkAgentAssignDialog.js';
+export {
+  WorkScrumSettingsPanel,
+  type WorkScrumSettingsPanelProps,
+  type WorkScrumConfig,
+  type WorkCeremony,
+} from './work/WorkScrumSettingsPanel.js';
+export {
+  WorkProjectSettingsPanel,
+  type WorkProjectSettingsPanelProps,
+  type WorkProjectAgentRow,
+  type WorkAutomationConfig,
+} from './work/WorkProjectSettingsPanel.js';

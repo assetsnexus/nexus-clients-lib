@@ -269,3 +269,12 @@ export function activePhoneChipProps(surface: {
 
 // Work trash widget (tasks/projects soft delete).
 export { default as WorkTrashList } from './work/WorkTrashList.vue';
+
+// Work widgets (tasks/projects): badges, agent assignment, project settings.
+export { default as ProvenanceBadge } from './work/ProvenanceBadge.vue';
+export { default as EditorRefBadge } from './work/EditorRefBadge.vue';
+export { default as FederationBadge } from './work/FederationBadge.vue';
+export { default as VisibilityPicker } from './work/VisibilityPicker.vue';
+export { default as WorkAgentAssignDialog } from './work/WorkAgentAssignDialog.vue';
+export { default as WorkScrumSettingsPanel } from './work/WorkScrumSettingsPanel.vue';
+export { default as WorkProjectSettingsPanel } from './work/WorkProjectSettingsPanel.vue';
