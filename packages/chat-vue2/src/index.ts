@@ -293,3 +293,6 @@ export { default as WorkExternalSourcePicker } from './work/WorkExternalSourcePi
 export { default as WorkAgentRoleBadge } from './work/WorkAgentRoleBadge.vue';
 export { default as WorkAutomationStatusBadge } from './work/WorkAutomationStatusBadge.vue';
 export { default as WorkPhaseBoard } from './work/WorkPhaseBoard.vue';
+export { default as WorkGanttChart } from './work/WorkGanttChart.vue';
+export { default as WorkSearchPreview } from './work/WorkSearchPreview.vue';
+export { default as WorkPerspectiveSwitcher } from './work/WorkPerspectiveSwitcher.vue';
