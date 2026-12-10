@@ -292,3 +292,4 @@ export { default as ProjectDetail } from './work/ProjectDetail.vue';
 export { default as WorkExternalSourcePicker } from './work/WorkExternalSourcePicker.vue';
 export { default as WorkAgentRoleBadge } from './work/WorkAgentRoleBadge.vue';
 export { default as WorkAutomationStatusBadge } from './work/WorkAutomationStatusBadge.vue';
+export { default as WorkPhaseBoard } from './work/WorkPhaseBoard.vue';
