@@ -76,6 +76,25 @@ export {
   type AssetBadgeInput,
 } from './badge.js'
 
+export {
+  ASSET_EDGE_FRESH_MS,
+  ASSET_REGISTRY_FRESH_MS,
+  ASSET_REGISTRY_STALE_MS,
+  deriveAssetSplitFace,
+  deriveAssetSplitFaceFromInstance,
+  deriveAssetStatusFromSummary,
+  formatAssetAge,
+  type AssetInstanceStatusLike,
+  type AssetInstanceStatusOptions,
+  type AssetOffReason,
+  type AssetRegistryHealth,
+  type AssetSplitFaceStatus,
+  type AssetStatusFace,
+  type AssetStatusSignals,
+  type AssetStatusSummary,
+  type AssetStatusTone,
+} from './status.js'
+
 export { createBrowserFetch, createBrowserSocket } from './transport/browser.js'
 
 export {
@@ -85,3 +104,5 @@ export {
   type AvatarSlot,
 } from './avatars/resolver.js'
 export { createAvatarCache, type AvatarCache } from './avatars/cache.js'
+
+export * from './webui/index.js'
