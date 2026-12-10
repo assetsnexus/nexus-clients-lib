@@ -414,6 +414,16 @@ describe('energy stats', () => {
     expect(buildPrognosis(5)[0].kind).toBe('prognosis')
   })
 
+  it('uses real per-day history for the older days', () => {
+    // oldest → newest: d6..today
+    const history = [1, 2, 3, 4, 5, 6, 7]
+    const daily = buildDailySeries({ today: 9, yesterday: 8 }, 7, history)
+    expect(daily[0]).toEqual({ key: 'today', value: 9, kind: 'actual' })
+    expect(daily[1]).toEqual({ key: 'yesterday', value: 8, kind: 'actual' })
+    expect(daily[2]).toEqual({ key: 'd2', value: 5, kind: 'actual' })
+    expect(daily[6]).toEqual({ key: 'd6', value: 1, kind: 'actual' })
+  })
+
   it('computes the supply mix shares', () => {
     const mix = supplyMix([30, 10, null], 60)
     expect(mix.total).toBe(100)

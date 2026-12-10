@@ -94,6 +94,10 @@ export type EnergyStatsInput = {
   soldKwh?: number | null
   /** Grid input energy today, one entry per input (1-3). */
   gridInputsToday?: Array<number | null>
+  /** Real per-day PV history (oldest → newest) from VictoriaMetrics. */
+  pvHistory?: Array<number | null>
+  /** Real per-day grid history (oldest → newest) from VictoriaMetrics. */
+  gridHistory?: Array<number | null>
   now?: Date
   /** Number of daily bars to render (default 7). */
   days?: number
@@ -136,12 +140,16 @@ export function daysInYear(date: Date): number {
 export function buildDailySeries(
   buckets: EnergyBuckets,
   days = 7,
+  history?: Array<number | null>,
 ): DailyBar[] {
   const count = Math.max(1, Math.floor(days))
   const bars: DailyBar[] = []
   for (let i = 0; i < count; i += 1) {
-    if (i === 0) bars.push({ key: 'today', value: num(buckets.today), kind: 'actual' })
-    else if (i === 1) bars.push({ key: 'yesterday', value: num(buckets.yesterday), kind: 'actual' })
+    // `history` is oldest → newest; bar `i` is `i` days ago.
+    const hist = history && history.length ? history[history.length - 1 - i] ?? null : null
+    if (i === 0) bars.push({ key: 'today', value: num(buckets.today) ?? hist, kind: 'actual' })
+    else if (i === 1) bars.push({ key: 'yesterday', value: num(buckets.yesterday) ?? hist, kind: 'actual' })
+    else if (hist != null) bars.push({ key: `d${i}`, value: hist, kind: 'actual' })
     else bars.push({ key: `d${i}`, value: null, kind: 'unknown' })
   }
   return bars
@@ -242,9 +250,9 @@ export function buildEnergyStats(input: EnergyStatsInput): EnergyStats {
     ? (num(grid.lastWeek) || 0) + (num(pv.lastWeek) || 0)
     : null
   return {
-    pvDaily: buildDailySeries(pv, input.days ?? 7),
-    gridDaily: buildDailySeries(grid, input.days ?? 7),
-    daily: buildDailySeries(pv, input.days ?? 7),
+    pvDaily: buildDailySeries(pv, input.days ?? 7, input.pvHistory),
+    gridDaily: buildDailySeries(grid, input.days ?? 7, input.gridHistory),
+    daily: buildDailySeries(pv, input.days ?? 7, input.pvHistory),
     prognosis: buildPrognosis(input.prognosisDays ?? 5),
     weekTotal,
     lastWeekTotal,
