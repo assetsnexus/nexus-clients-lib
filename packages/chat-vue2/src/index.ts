@@ -287,3 +287,6 @@ export { default as ProjectList } from './work/ProjectList.vue';
 export { default as WorkHistory } from './work/WorkHistory.vue';
 export { default as WorkExternalBindingBadge } from './work/WorkExternalBindingBadge.vue';
 export { default as NotesPanel } from './work/NotesPanel.vue';
+export { default as TaskDetail } from './work/TaskDetail.vue';
+export { default as ProjectDetail } from './work/ProjectDetail.vue';
+export { default as WorkExternalSourcePicker } from './work/WorkExternalSourcePicker.vue';
