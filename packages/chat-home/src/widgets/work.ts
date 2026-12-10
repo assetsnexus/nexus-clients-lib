@@ -13,8 +13,8 @@ import {
 } from '../identities.js';
 import type { HomeIdentityRef } from '../contracts.js';
 
-export type HomeWorkKind = 'task' | 'note' | 'crm';
-export type HomeWorkVariant = 'tasks' | 'notes' | 'crm';
+export type HomeWorkKind = 'task' | 'project' | 'note' | 'crm';
+export type HomeWorkVariant = 'tasks' | 'projects' | 'notes' | 'crm';
 
 export type HomeWorkItem = {
   id: string;
@@ -36,6 +36,7 @@ export type HomeWorkItem = {
 
 export const WORK_VARIANTS = [
   { id: 'tasks', titleKey: 'home.work.tasks' },
+  { id: 'projects', titleKey: 'home.work.projects' },
   { id: 'notes', titleKey: 'home.work.notes' },
   { id: 'crm', titleKey: 'home.work.crm' },
 ] as const;
@@ -63,6 +64,24 @@ function taskOf(raw: unknown): HomeWorkItem | null {
     status: str(rec.status),
     priority: str(rec.priority),
     dueAt: iso(rec.dueDate),
+    updatedAt: iso(rec.updatedAt),
+    deepLink: deepLinkOf(rec),
+    source: str(rec.source),
+    providerId: str(rec.providerId),
+  };
+}
+
+function projectOf(raw: unknown): HomeWorkItem | null {
+  const rec = asRecord(raw);
+  const id = firstStr(rec.id, rec._id, rec.projectId);
+  const title = firstStr(rec.name, rec.title, rec.label);
+  if (!id || !title) return null;
+  return {
+    id,
+    kind: 'project',
+    title,
+    subtitle: str(rec.description),
+    status: str(rec.status),
     updatedAt: iso(rec.updatedAt),
     deepLink: deepLinkOf(rec),
     source: str(rec.source),
@@ -111,24 +130,28 @@ function withIdentity(item: HomeWorkItem, identity: HomeIdentityRef): HomeWorkIt
   return { ...item, identityKey: identity.key, identityLabel: identity.label };
 }
 
-const OBJECT_TYPE: Record<'tasks' | 'notes', string> = {
+type ObjectVariant = 'tasks' | 'projects' | 'notes';
+
+const OBJECT_TYPE: Record<ObjectVariant, string> = {
   tasks: 'generic:task',
+  projects: 'generic:project',
   notes: 'generic:note',
 };
-const NATIVE_COMMAND: Record<'tasks' | 'notes', string> = {
+const NATIVE_COMMAND: Record<ObjectVariant, string> = {
   tasks: 'anx.tasks.list',
+  projects: 'anx.projects.list',
   notes: 'anx.notes.list',
 };
 
 /**
- * Prefer the generic object rail so tasks/notes from installed apps (xcamp,
- * DIY Nexus, …) appear alongside Nexus-native rows. Fall back to the native
- * command when the region does not serve `anx.objects.list` yet.
+ * Prefer the generic object rail so tasks/projects/notes from installed apps
+ * (xcamp, DIY Nexus, …) appear alongside Nexus-native rows. Fall back to the
+ * native command when the region does not serve `anx.objects.list` yet.
  */
 async function loadWorkRows(
   ctx: HomeWidgetContext,
   identity: HomeIdentityRef,
-  variant: 'tasks' | 'notes',
+  variant: ObjectVariant,
   limit: number,
 ): Promise<unknown[]> {
   try {
@@ -162,10 +185,17 @@ function orgGap(kind: HomeWorkVariant): HomeWidgetLoadResult<HomeWorkItem[]> {
   };
 }
 
+const MAPPER: Record<ObjectVariant, (raw: unknown) => HomeWorkItem | null> = {
+  tasks: taskOf,
+  projects: projectOf,
+  notes: noteOf,
+};
+
 /**
- * Tabbed "work" applet. Org-scoped reads fan out over every org membership the
- * client manages (the user is not "no org" just because the private identity is
- * active); notes fan out over private + org so both scopes contribute.
+ * Tabbed "work" applet. Tasks, projects and notes fan out over every identity
+ * the client manages (private + each org membership) so an individual sees
+ * their personal work and every org's work, tagged with the identity badge. CRM
+ * interactions stay org-scoped.
  */
 export const workWidget: HomeWidgetDefinition<HomeWorkItem[]> = {
   id: 'work',
@@ -177,30 +207,10 @@ export const workWidget: HomeWidgetDefinition<HomeWorkItem[]> = {
   async load(ctx, opts): Promise<HomeWidgetLoadResult<HomeWorkItem[]>> {
     const variant = (opts?.variant || 'tasks') as HomeWorkVariant;
 
-    if (variant === 'notes') {
-      const identities = appletIdentities(ctx, 'all');
+    if (variant === 'crm') {
+      const identities = appletIdentities(ctx, 'org');
+      if (!identities.length) return orgGap(variant);
       const out = await fanOutIdentities(identities, async (identity) => {
-        const rows = await loadWorkRows(ctx, identity, 'notes', 6);
-        return rows
-          .map(noteOf)
-          .filter((item): item is HomeWorkItem => item !== null)
-          .map((item) => withIdentity(item, identity));
-      });
-      const items = sortByDateDesc(dedupeBy(out.items, (item) => item.id), (item) => item.updatedAt).slice(
-        0,
-        6,
-      );
-      if (!items.length && out.failed === identities.length && out.error) throw out.error;
-      return items.length
-        ? { status: 'ok', data: items, partial: out.failed > 0 }
-        : { status: 'empty', data: [], partial: out.failed > 0 };
-    }
-
-    const identities = appletIdentities(ctx, 'org');
-    if (!identities.length) return orgGap(variant);
-
-    const out = await fanOutIdentities(identities, async (identity) => {
-      if (variant === 'crm') {
         const payload = unwrapCommandResult(
           await sendAsIdentity(ctx, identity, 'anx.crm.interaction.recent', {
             ...(identity.orgId ? { orgId: identity.orgId } : {}),
@@ -211,26 +221,37 @@ export const workWidget: HomeWidgetDefinition<HomeWorkItem[]> = {
           .map(crmOf)
           .filter((item): item is HomeWorkItem => item !== null)
           .map((item) => withIdentity(item, identity));
+      });
+      if (!out.items.length && out.failed === identities.length) {
+        if (out.error) throw out.error;
+        return {
+          status: 'permission',
+          data: [],
+          gap: { kind: 'org_access', message: 'Could not read crm for your organisations.' },
+        };
       }
-      const rows = await loadWorkRows(ctx, identity, 'tasks', 6);
+      const items = sortByDateDesc(
+        dedupeBy(out.items, (item) => item.id),
+        (item) => item.updatedAt ?? item.dueAt,
+      ).slice(0, 6);
+      return items.length
+        ? { status: 'ok', data: items, partial: out.failed > 0 }
+        : { status: 'empty', data: [], partial: out.failed > 0 };
+    }
+
+    // tasks / projects / notes: private + every org membership.
+    const objectVariant = variant as ObjectVariant;
+    const identities = appletIdentities(ctx, 'all');
+    const out = await fanOutIdentities(identities, async (identity) => {
+      const rows = await loadWorkRows(ctx, identity, objectVariant, 6);
       return rows
-        .map(taskOf)
+        .map(MAPPER[objectVariant])
         .filter((item): item is HomeWorkItem => item !== null)
         .map((item) => withIdentity(item, identity));
     });
-
-    if (!out.items.length && out.failed === identities.length) {
+    if (!out.items.length && identities.length > 0 && out.failed === identities.length) {
       if (out.error) throw out.error;
-      return {
-        status: 'permission',
-        data: [],
-        gap: {
-          kind: 'org_access',
-          message: `Could not read ${variant} for your organisations.`,
-        },
-      };
     }
-
     const items = sortByDateDesc(
       dedupeBy(out.items, (item) => item.id),
       (item) => item.updatedAt ?? item.dueAt,

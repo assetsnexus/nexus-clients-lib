@@ -112,13 +112,17 @@ describe('multi-identity applets', () => {
     return { context, calls };
   }
 
-  it('org applets query every org membership, not the private identity', async () => {
+  it('tasks fan out over private + every org membership', async () => {
     const { context, calls } = multiCtx();
     const out = await runHomeWidget(workWidget, context, { variant: 'tasks' });
     expect(out.status).toBe('ok');
-    expect(out.data?.map((row) => row.id).sort()).toEqual(['task-u1:orgA', 'task-u1:orgB']);
-    expect(out.data?.map((row) => row.identityLabel).sort()).toEqual(['Org A', 'Org B']);
-    expect(calls.map((c) => c.key).sort()).toEqual(['u1:orgA', 'u1:orgB']);
+    expect(out.data?.map((row) => row.id).sort()).toEqual([
+      'task-u1:orgA',
+      'task-u1:orgB',
+      'task-u1:private',
+    ]);
+    expect(out.data?.map((row) => row.identityLabel).sort()).toEqual(['Org A', 'Org B', 'Private']);
+    expect(calls.map((c) => c.key).sort()).toEqual(['u1:orgA', 'u1:orgB', 'u1:private']);
   });
 
   it('notes fan out over private + org identities', async () => {
@@ -554,12 +558,29 @@ describe('work widget', () => {
     expect(out.data?.[0]).toMatchObject({ id: 't1', title: 'Native task' });
   });
 
-  it('asks for org context instead of erroring without an org', async () => {
-    const out = await runHomeWidget(workWidget, ctx({}, { orgId: undefined }), {
-      variant: 'tasks',
-    });
-    expect(out.status).toBe('permission');
-    expect(out.gap?.kind).toBe('org_access');
+  it('lists tasks for the private identity without an org', async () => {
+    const out = await runHomeWidget(
+      workWidget,
+      ctx(
+        { 'anx.objects.list': () => ok({ items: [{ id: 't1', title: 'Personal task' }] }) },
+        { orgId: undefined },
+      ),
+      { variant: 'tasks' },
+    );
+    expect(out.status).toBe('ok');
+    expect(out.data?.[0]).toMatchObject({ id: 't1', title: 'Personal task' });
+  });
+
+  it('lists projects from the object rail', async () => {
+    const out = await runHomeWidget(
+      workWidget,
+      ctx({
+        'anx.objects.list': () => ok({ items: [{ id: 'p1', name: 'Launch', status: 'active' }] }),
+      }),
+      { variant: 'projects' },
+    );
+    expect(out.status).toBe('ok');
+    expect(out.data?.[0]).toMatchObject({ id: 'p1', kind: 'project', title: 'Launch' });
   });
 
   it('lists notes without an org', async () => {
