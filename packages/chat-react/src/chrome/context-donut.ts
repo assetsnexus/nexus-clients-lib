@@ -16,6 +16,7 @@ const CONTEXT_CATEGORY_LABELS: Record<string, string> = {
   instructions: 'Instructions & tool guidance',
   app_guidance: 'App guidance',
   world_knowledge: 'World knowledge',
+  brain: 'Custom brain',
   plan: 'Active plan',
   page_context: 'Page / session context',
   page_tools: 'Page tools',

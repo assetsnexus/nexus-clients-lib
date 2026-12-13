@@ -82,6 +82,7 @@ describe('context donut', () => {
       'instructions',
       'app_guidance',
       'world_knowledge',
+      'brain',
       'plan',
       'page_context',
       'page_tools',
