@@ -23,6 +23,7 @@ const CONTEXT_CATEGORY_LABELS: Record<string, string> = {
   workspace: 'Workspace',
   entity_index: 'Tracked entity index',
   objectives: 'Agent objectives',
+  work: 'Assigned work',
   tools: 'Tool schemas',
   tool_concepts: 'Tool guidance concepts',
   lifecycle: 'Conversation lifecycle',

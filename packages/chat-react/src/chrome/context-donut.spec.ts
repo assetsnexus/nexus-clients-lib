@@ -89,6 +89,7 @@ describe('context donut', () => {
       'workspace',
       'entity_index',
       'objectives',
+      'work',
       'tools',
       'tool_concepts',
       'lifecycle',
