@@ -377,6 +377,8 @@ export {
   mergeSessionRowWithListItem,
 } from './session/session-summary.js';
 export type { ChatSessionSummary, ConversationRole } from './session/session-summary.js';
+export { mergeConversationLists } from './session/merge-conversation-lists.js';
+export type { MergeableConversationRow } from './session/merge-conversation-lists.js';
 export { subscribeConversationActivity } from './session/activity-subscribe.js';
 export type {
   ActivityConnectionStatus,
