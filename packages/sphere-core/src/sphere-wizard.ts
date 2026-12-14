@@ -92,6 +92,12 @@ export interface SphereAgentSeed {
   interactionModes?: Record<string, unknown>;
   brainWritePolicyByFace?: Record<string, unknown>;
   defaultModelId?: string;
+  /** Template rules copied onto the agent. */
+  ruleIds?: string[];
+  /** Template instructions copied onto the agent. */
+  instructions?: string[];
+  /** Template client tools/concepts. */
+  clientTools?: Record<string, unknown>;
 }
 
 /** Who can see a Sphere's public profile page. */
