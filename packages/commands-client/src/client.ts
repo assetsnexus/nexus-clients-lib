@@ -82,6 +82,12 @@ type NexusClientCoreOptions = {
   routes?: RegionRoutes;
   /** Caller's home region origin. Not used as a failover target unless it is also in `routes`. */
   homeBaseUrl?: string;
+  /**
+   * Default org context. `withContext({ orgId })` sets this and every command
+   * carries `metadata.routing.targetOrgId` so the region forwards it to the
+   * node that hosts the org.
+   */
+  context?: { orgId?: string; nodeSlug?: string };
 };
 
 /** `baseUrl` is required unless `routes.routes` is non-empty. */
@@ -136,6 +142,8 @@ export class NexusClient {
   private readonly docsBaseUrl?: string;
   private circuitOpenUntil = 0;
   private consecutiveFailures = 0;
+  private readonly opts: NexusClientOptions;
+  private readonly context?: { orgId?: string; nodeSlug?: string };
 
   constructor(opts: NexusClientOptions) {
     const baseUrl = opts.baseUrl?.replace(/\/$/, '') ?? '';
@@ -146,6 +154,8 @@ export class NexusClient {
     this.baseUrl = baseUrl;
     this.homeBaseUrl = opts.homeBaseUrl?.replace(/\/$/, '');
     this.configuredRoutes = opts.routes;
+    this.opts = opts;
+    this.context = opts.context;
     this.tokenProvider = opts.tokenProvider;
     this.identity = opts.identity;
     this.fetchImpl = opts.fetchImpl || fetch;
@@ -187,6 +197,18 @@ export class NexusClient {
     this.permissions = new PermissionsNamespace(this);
     this.orgAdmin = new OrgAdminNamespace(this);
     this.privacyRequests = new PrivacyRequestsNamespace(this);
+  }
+
+  /**
+   * Return a client scoped to an org (a Sphere or any org). Every command then
+   * carries `identity.orgId` and `metadata.routing.targetOrgId`, so the region
+   * forwards it to the node that hosts the org. The base client is unchanged.
+   */
+  withContext(context: { orgId?: string; nodeSlug?: string }): NexusClient {
+    return new NexusClient({
+      ...this.opts,
+      context: { ...(this.context || {}), ...context },
+    });
   }
 
   /** Current primary origin, without a trailing slash. */
@@ -241,10 +263,14 @@ export class NexusClient {
       options.idempotencyKey ||
       (options.autoIdempotency !== false && !isRead ? createIdempotencyKey() : undefined);
 
-    const identity = this.resolveIdentity(options.identity);
+    let identity = this.resolveIdentity(options.identity);
+    if (this.context?.orgId && !identity?.orgId) {
+      identity = { ...(identity || {}), orgId: this.context.orgId };
+    }
     const effectivePayload = options.identityScope
       ? { ...payload, identityScope: options.identityScope }
       : payload;
+    const metadata = this.buildMetadata(options.metadata);
     const envelope: Record<string, unknown> = {
       command,
       payload: effectivePayload,
@@ -254,6 +280,7 @@ export class NexusClient {
       identity,
       responseExpected: options.responseExpected !== false,
     };
+    if (metadata) envelope.metadata = metadata;
     if (typeof options.commandVersion === 'number' && Number.isFinite(options.commandVersion)) {
       envelope.commandVersion = options.commandVersion;
     }
@@ -464,6 +491,23 @@ export class NexusClient {
       requestId,
       rateLimit,
     };
+  }
+
+  /**
+   * Merge the client context into `metadata.routing` so the region forwards the
+   * command to the node that hosts the org. Explicit `options.metadata.routing`
+   * wins over the context.
+   */
+  private buildMetadata(extra?: Record<string, unknown>): Record<string, unknown> | undefined {
+    const extraRouting = (extra?.routing as Record<string, unknown> | undefined) || {};
+    const routing: Record<string, unknown> = {
+      ...(this.context?.orgId ? { targetOrgId: this.context.orgId } : {}),
+      ...(this.context?.nodeSlug ? { nodeSlug: this.context.nodeSlug } : {}),
+      ...extraRouting,
+    };
+    const metadata: Record<string, unknown> = { ...(extra || {}) };
+    if (Object.keys(routing).length) metadata.routing = routing;
+    return Object.keys(metadata).length ? metadata : undefined;
   }
 
   private resolveIdentity(

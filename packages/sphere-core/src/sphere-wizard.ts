@@ -53,6 +53,7 @@ export interface SphereCommandClient {
   send<T = unknown>(
     command: string,
     payload?: Record<string, unknown>,
+    options?: { metadata?: Record<string, unknown> },
   ): Promise<{ ok: boolean; data?: T; error?: { code?: string; message?: string } }>;
 }
 
@@ -153,7 +154,7 @@ export class SphereWizard {
   }
 
   async get(orgId: string): Promise<SphereSummary> {
-    const out = await this.call<{ org: any }>('anx.sphere.get', { orgId });
+    const out = await this.call<{ org: any }>('anx.sphere.get', { orgId }, orgId);
     return this.summarize(out.org);
   }
 
@@ -163,46 +164,57 @@ export class SphereWizard {
   }
 
   async checklist(orgId: string, opts: { mirrorTasks?: boolean } = {}): Promise<SphereSetupChecklist> {
-    return this.call<SphereSetupChecklist>('anx.sphere.setup.checklist', {
+    return this.call<SphereSetupChecklist>(
+      'anx.sphere.setup.checklist',
+      {
+        orgId,
+        ...(opts.mirrorTasks === false ? { mirrorTasks: false } : {}),
+      },
       orgId,
-      ...(opts.mirrorTasks === false ? { mirrorTasks: false } : {}),
-    });
+    );
   }
 
   async inviteMemberOrg(orgId: string, memberOrgId: string, role = 'member'): Promise<void> {
-    await this.call('anx.sphere.members.invite', { orgId, memberOrgId, role });
+    await this.call('anx.sphere.members.invite', { orgId, memberOrgId, role }, orgId);
   }
 
   /** Read the Sphere's openness/access policy. */
   async getAccess(orgId: string): Promise<SphereAccessPolicy> {
-    const out = await this.call<{ access: SphereAccessPolicy }>('anx.sphere.access.get', { orgId });
+    const out = await this.call<{ access: SphereAccessPolicy }>('anx.sphere.access.get', { orgId }, orgId);
     return out.access;
   }
 
   /** Replace the Sphere's openness/access policy. */
   async setAccess(orgId: string, access: SphereAccessPolicy): Promise<SphereSummary> {
-    const out = await this.call<{ org: any }>('anx.sphere.access.set', { orgId, access });
+    const out = await this.call<{ org: any }>('anx.sphere.access.set', { orgId, access }, orgId);
     return this.summarize(out.org);
   }
 
   async archive(orgId: string): Promise<SphereSummary> {
-    const out = await this.call<{ org: any }>('anx.sphere.archive', { orgId });
+    const out = await this.call<{ org: any }>('anx.sphere.archive', { orgId }, orgId);
     return this.summarize(out.org);
   }
 
   async restore(orgId: string): Promise<SphereSummary> {
-    const out = await this.call<{ org: any }>('anx.sphere.restore', { orgId });
+    const out = await this.call<{ org: any }>('anx.sphere.restore', { orgId }, orgId);
     return this.summarize(out.org);
   }
 
   /** Promote a Sphere to a real organisation in place (same id). */
   async promote(orgId: string): Promise<SphereSummary> {
-    const out = await this.call<{ org: any }>('anx.sphere.promote', { orgId });
+    const out = await this.call<{ org: any }>('anx.sphere.promote', { orgId }, orgId);
     return this.summarize(out.org);
   }
 
-  private async call<T>(command: string, payload: Record<string, unknown>): Promise<T> {
-    const res = await this.client.send<T>(command, payload);
+  private async call<T>(
+    command: string,
+    payload: Record<string, unknown>,
+    orgId?: string,
+  ): Promise<T> {
+    const options = orgId
+      ? { metadata: { routing: { targetOrgId: orgId } } }
+      : undefined;
+    const res = await this.client.send<T>(command, payload, options);
     if (!res.ok) {
       throw new SphereCommandError(command, res.error?.code, res.error?.message || `${command} failed`);
     }

@@ -195,6 +195,11 @@ export type SendOptions = {
   commandVersion?: number;
   /** Multi-identity scope: merged into the payload as `identityScope`. */
   identityScope?: IdentityScope;
+  /**
+   * Extra command metadata. `metadata.routing` (`{ targetOrgId?, nodeSlug? }`)
+   * tells the region to forward the command to the node that hosts the org.
+   */
+  metadata?: Record<string, unknown>;
   /** Internal: set after a single 401→refresh retry to prevent recursion. */
   _authRetried?: boolean;
 };

@@ -10,12 +10,12 @@ import {
 /** A tiny in-memory fake of the region's Sphere commands. */
 function makeFakeClient() {
   const spheres = new Map<string, any>();
-  const calls: Array<{ command: string; payload: any }> = [];
+  const calls: Array<{ command: string; payload: any; options?: any }> = [];
   let seq = 0;
 
   const client: SphereCommandClient = {
-    async send<T = unknown>(command: string, payload: Record<string, unknown> = {}) {
-      calls.push({ command, payload });
+    async send<T = unknown>(command: string, payload: Record<string, unknown> = {}, options?: any) {
+      calls.push({ command, payload, options });
       const p = payload as any;
       switch (command) {
         case 'anx.sphere.create': {
@@ -182,6 +182,15 @@ describe('SphereWizard', () => {
     const promoted = await wizard.promote(created.id);
     expect(promoted.status).toBe('promoted');
     expect(spheres.get(created.id).sphere.status).toBe('promoted');
+  });
+
+  it('routes org-scoped calls through metadata.routing', async () => {
+    const { client, calls } = makeFakeClient();
+    const wizard = new SphereWizard(client);
+    const created = await wizard.create('community_garden', 'Garden');
+    await wizard.get(created.id);
+    const get = calls.find((c) => c.command === 'anx.sphere.get')!;
+    expect(get.options).toEqual({ metadata: { routing: { targetOrgId: created.id } } });
   });
 
   it('throws a typed error when the region rejects a command', async () => {
