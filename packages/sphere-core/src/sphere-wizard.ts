@@ -90,19 +90,44 @@ export interface SphereJoinableRole {
   role: string;
   label?: string;
   minRegulatoryBundles?: string[];
+  requiredSelfOnboardings?: string[];
   requiredAgreements?: string[];
   requiresApproval?: boolean;
   maxSlots?: number;
+}
+
+/** How a join request is decided. */
+export type SphereJoinApproval = 'auto' | 'member' | 'vote';
+
+/** Pass rule for a vote-based approval. */
+export interface SphereVotingPassRule {
+  kind: 'min_members_with_role' | 'percent_of_validated_members' | 'majority';
+  minCount?: number;
+  roles?: string[];
+  percent?: number;
+  quorumPercent?: number;
+}
+
+/** Voting rail config. */
+export interface SphereVotingPolicy {
+  enabled: boolean;
+  decisions?: Array<'join_request' | 'membership_removal' | 'agreement' | 'budget_spend' | 'custom'>;
+  passRule?: SphereVotingPassRule;
+  responsibleAgentIds?: string[];
+  durationHours?: number;
 }
 
 /** Openness and access policy for a Sphere. */
 export interface SphereAccessPolicy {
   profileVisibility: SphereProfileVisibility;
   joinPolicy: SphereJoinPolicy;
+  joinApproval?: SphereJoinApproval;
   requiredAgreements?: string[];
   minRegulatoryBundles?: { individual?: string[]; org?: string[] };
+  minSelfOnboardings?: { individual?: string[]; org?: string[] };
   joinableRoles?: SphereJoinableRole[];
   allowMultipleRoleApplications?: boolean;
+  votingPolicy?: SphereVotingPolicy;
 }
 
 export interface SphereSummary {
