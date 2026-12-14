@@ -16,6 +16,9 @@ import { SubscriptionsNamespace } from './subscriptions/namespace.js';
 import { SubjectNamespace } from './subject/namespace.js';
 import type { IdentityContext, TokenProvider } from './token-provider.js';
 import { classifyCommandRequest } from './transports/command-classify.js';
+import { fromUtf8, utf8 } from './crypto/encoding.js';
+import { deriveAad, openSealed, sealSealed } from './crypto/sealed.js';
+import { CryptoError, type CryptoClientOptions } from './crypto/types.js';
 import { RoutedTransport } from './transports/routed-transport.js';
 import {
   type CommandResponse,
@@ -88,6 +91,12 @@ type NexusClientCoreOptions = {
    * node that hosts the org.
    */
   context?: { orgId?: string; nodeSlug?: string };
+  /**
+   * Opt-in command-payload encryption. When set, `send` seals the payload to the
+   * recipient resolved by `crypto.resolver` and unseals the response. A per-call
+   * `send(..., { crypto: true })` overrides `enabled`.
+   */
+  crypto?: CryptoClientOptions;
 };
 
 /** `baseUrl` is required unless `routes.routes` is non-empty. */
@@ -144,6 +153,7 @@ export class NexusClient {
   private consecutiveFailures = 0;
   private readonly opts: NexusClientOptions;
   private readonly context?: { orgId?: string; nodeSlug?: string };
+  private readonly crypto?: CryptoClientOptions;
 
   constructor(opts: NexusClientOptions) {
     const baseUrl = opts.baseUrl?.replace(/\/$/, '') ?? '';
@@ -156,6 +166,7 @@ export class NexusClient {
     this.configuredRoutes = opts.routes;
     this.opts = opts;
     this.context = opts.context;
+    this.crypto = opts.crypto;
     this.tokenProvider = opts.tokenProvider;
     this.identity = opts.identity;
     this.fetchImpl = opts.fetchImpl || fetch;
@@ -285,6 +296,25 @@ export class NexusClient {
       envelope.commandVersion = options.commandVersion;
     }
 
+    const cryptoEnabled = options.crypto ?? this.crypto?.enabled ?? false;
+    if (cryptoEnabled && this.crypto) {
+      const recipient = await this.crypto.resolver.resolveForCommand(command);
+      if (!recipient) {
+        throw new CryptoError(
+          'CRYPTO_KEY_UNKNOWN',
+          `No public key for the recipient of '${command}'`,
+        );
+      }
+      const sealed = await sealSealed(
+        utf8(JSON.stringify(effectivePayload)),
+        recipient.publicKey,
+        recipient.alg,
+        deriveAad(command, requestId),
+      );
+      envelope.payload = {};
+      envelope.crypto = { v: 1, mode: 'sealed', keyId: recipient.keyId, sealed };
+    }
+
     this.logger.debug?.('send', redactForLog({ command, requestId, traceId }) as Record<string, unknown>);
 
     try {
@@ -317,6 +347,30 @@ export class NexusClient {
           error: { code: 'INVALID_RESPONSE', message: 'Unparseable response' },
           rateLimit,
         };
+      }
+
+      if (response.crypto && this.crypto) {
+        if (response.crypto.mode !== 'sealed' || !response.crypto.sealed) {
+          throw new CryptoError(
+            'CRYPTO_UNSUPPORTED',
+            'Only sealed responses are supported by the SDK',
+          );
+        }
+        try {
+          const opened = await openSealed(
+            response.crypto.sealed,
+            this.crypto.identity.privateKey,
+            this.crypto.identity.alg,
+            deriveAad(command, requestId),
+          );
+          response.responseObject = JSON.parse(fromUtf8(opened));
+          delete response.crypto;
+        } catch (err) {
+          throw new CryptoError(
+            'CRYPTO_INVALID',
+            err instanceof Error ? err.message : 'Failed to open the encrypted response',
+          );
+        }
       }
 
       return this.mapResponse<T>(response, requestId, rateLimit);

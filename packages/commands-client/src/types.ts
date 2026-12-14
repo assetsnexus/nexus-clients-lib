@@ -1,5 +1,6 @@
 import type { DataAccessApprovalPrompt } from './data-access.js';
 import type { PermissionElevationPrompt } from './permission-elevation.js';
+import type { CommandCryptoBlock } from './crypto/types.js';
 
 export type CommandEnvelope = {
   command: string;
@@ -16,6 +17,8 @@ export type CommandEnvelope = {
 export type CommandResponse = {
   responseCode: number;
   responseObject?: any;
+  /** Present when the response payload is encrypted; `responseObject` is then empty. */
+  crypto?: CommandCryptoBlock;
   errorObjects?: Array<{
     code?: string;
     message?: string;
@@ -200,6 +203,8 @@ export type SendOptions = {
    * tells the region to forward the command to the node that hosts the org.
    */
   metadata?: Record<string, unknown>;
+  /** Seal this command's payload (overrides the client default). */
+  crypto?: boolean;
   /** Internal: set after a single 401→refresh retry to prevent recursion. */
   _authRetried?: boolean;
 };

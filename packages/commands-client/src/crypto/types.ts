@@ -41,6 +41,23 @@ export interface CryptoKeyResolver {
   resolveForCommand(command: string): Promise<CryptoContactKey | null>;
 }
 
+/** The client's own keypair (the response is sealed to it). */
+export interface CryptoIdentity {
+  keyId: string;
+  alg: CommandCryptoAlg;
+  /** base64url SPKI (published via `anx.crypto.keys.publish`). */
+  publicKey: string;
+  /** The matching private key. Never leaves the client. */
+  privateKey: CryptoKey;
+}
+
+export interface CryptoClientOptions {
+  identity: CryptoIdentity;
+  resolver: CryptoKeyResolver;
+  /** Seal every command by default. A per-call `crypto` option overrides. */
+  enabled?: boolean;
+}
+
 export interface CryptoRotationStatement {
   v: 1;
   oldKeyId: string;
