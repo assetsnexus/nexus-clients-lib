@@ -77,6 +77,21 @@ export interface CreateSphereOptions {
   workingLanguage?: string;
   /** Openness/access policy applied at creation. */
   access?: SphereAccessPolicy;
+  /** Optional agent overrides. Omit for one default agent named after the Sphere. */
+  agents?: SphereAgentSeed[];
+}
+
+/** Optional per-agent override applied when a Sphere is created. */
+export interface SphereAgentSeed {
+  key?: string;
+  name?: string;
+  title?: string;
+  description?: string;
+  personality?: string;
+  profilePictureUrl?: string;
+  interactionModes?: Record<string, unknown>;
+  brainWritePolicyByFace?: Record<string, unknown>;
+  defaultModelId?: string;
 }
 
 /** Who can see a Sphere's public profile page. */
@@ -174,6 +189,7 @@ export class SphereWizard {
       ...(opts.workingLanguage ? { workingLanguage: opts.workingLanguage } : {}),
       ...(opts.responsibleOrgs?.length ? { responsibleOrgs: opts.responsibleOrgs } : {}),
       ...(opts.access ? { access: opts.access } : {}),
+      ...(opts.agents?.length ? { agents: opts.agents } : {}),
     });
     return this.summarize(org.org);
   }
