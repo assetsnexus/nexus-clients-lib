@@ -100,6 +100,16 @@ export interface SphereAgentSeed {
   clientTools?: Record<string, unknown>;
 }
 
+/** Agent config accepted by `configureAgent` (a superset of the seed). */
+export interface SphereAgentConfig extends SphereAgentSeed {
+  id?: string;
+  agentId?: string;
+  subscriptionIds?: string[];
+  selectedSubscriptionId?: string;
+  agentNotificationVisibility?: 'owner_only' | 'members' | 'admins';
+  notifyResponsibleUserOnNewConversation?: boolean;
+}
+
 /** Who can see a Sphere's public profile page. */
 export type SphereProfileVisibility = 'public' | 'members' | 'private';
 
@@ -276,6 +286,32 @@ export class SphereWizard {
       objectRef,
       ...(label ? { label } : {}),
     });
+  }
+
+  /** List the agents seeded for a Sphere. */
+  async listAgents(sphereId: string): Promise<SphereAgentConfig[]> {
+    const out = await this.call<{ agents: SphereAgentConfig[] }>(
+      'anx.sphere.agent.list',
+      { sphereId },
+      sphereId,
+    );
+    return out.agents || [];
+  }
+
+  /**
+   * Create or update a Sphere agent. Only provided fields are applied, so a
+   * wizard can save an incomplete step and resume later.
+   */
+  async configureAgent(
+    sphereId: string,
+    config: SphereAgentConfig,
+  ): Promise<SphereAgentConfig> {
+    const out = await this.call<{ agent: SphereAgentConfig }>(
+      'anx.sphere.agent.configure',
+      { sphereId, ...config },
+      sphereId,
+    );
+    return out.agent;
   }
 
   async archive(orgId: string): Promise<SphereSummary> {

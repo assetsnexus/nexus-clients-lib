@@ -89,6 +89,10 @@ function makeFakeClient() {
           ];
           return { ok: true, data: { org } as T };
         }
+        case 'anx.sphere.agent.list':
+          return { ok: true, data: { agents: [{ id: 'a1', name: 'Garden' }] } as T };
+        case 'anx.sphere.agent.configure':
+          return { ok: true, data: { agent: { id: p.agentId || 'a1', ...p } } as T };
         default:
           return { ok: false, error: { code: 'COMMAND_NOT_FOUND', message: command } };
       }
@@ -227,6 +231,23 @@ describe('SphereWizard', () => {
     const created = await wizard.create('community_garden', 'Garden');
     const list = await wizard.listAppSpheres();
     expect(list.map((s) => s.id)).toContain(created.id);
+  });
+
+  it('lists and configures Sphere agents (incomplete step allowed)', async () => {
+    const { client, calls } = makeFakeClient();
+    const wizard = new SphereWizard(client);
+    const created = await wizard.create('community_garden', 'Garden');
+    const agents = await wizard.listAgents(created.id);
+    expect(agents[0]).toMatchObject({ id: 'a1' });
+
+    const configured = await wizard.configureAgent(created.id, {
+      agentId: 'a1',
+      subscriptionIds: ['sub-1'],
+      agentNotificationVisibility: 'members',
+    });
+    expect(configured).toMatchObject({ agentId: 'a1', subscriptionIds: ['sub-1'] });
+    const call = calls.find((c) => c.command === 'anx.sphere.agent.configure')!;
+    expect(call.options).toEqual({ metadata: { routing: { targetOrgId: created.id } } });
   });
 
   it('throws a typed error when the region rejects a command', async () => {
