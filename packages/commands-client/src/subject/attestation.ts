@@ -153,7 +153,8 @@ export async function verifyAttestation(opts: {
   if (typeof payload.nbf === 'number' && nowSec + skew < payload.nbf) {
     fail('attestation is not yet valid', opts.logger);
   }
-  if (payload.typ !== 'anx-regulatory-status') {
+  // Accept the namespaced canonical claim first, then the legacy `typ` alias.
+  if ((payload.anx_typ ?? payload.typ) !== 'anx-regulatory-status') {
     fail('attestation typ is not anx-regulatory-status', opts.logger);
   }
   if (typeof payload.iss !== 'string' || !issuerEqual(payload.iss, opts.issuer)) {

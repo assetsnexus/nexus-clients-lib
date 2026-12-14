@@ -55,6 +55,19 @@ describe('verifyAttestation', () => {
     expect(verified.statuses[0]?.status).toBe('verified');
   });
 
+  it('accepts the namespaced anx_typ claim (canonical) as well as the legacy typ', async () => {
+    const { typ: _typ, ...rest } = claims as Record<string, unknown>;
+    const token = signAttestation({ claims: { ...rest, anx_typ: 'anx-regulatory-status' }, privateKey });
+    const verified = await verifyAttestation({
+      attestation: token,
+      issuer: 'https://region.example/',
+      audience: 'client-1',
+      jwks,
+      nowMs,
+    });
+    expect(verified.grantId).toBe('grant-1');
+  });
+
   it('rejects HS256, the wrong audience, and an expired token', async () => {
     const hs = signAttestation({ claims, privateKey, alg: 'HS256' });
     await expect(
