@@ -231,6 +231,47 @@ export class SphereWizard {
     return this.summarize(out.org);
   }
 
+  /**
+   * Create a neighbourhood initiative Sphere from the app's template and map it
+   * to an app object. Generic example: any ecosystem app can use its own
+   * `templateRef` and `objectRef`.
+   */
+  async createNeighbourhoodInitiative(
+    name: string,
+    opts: CreateSphereOptions & { objectRef?: string; label?: string } = {},
+  ): Promise<SphereSummary> {
+    const org = await this.call<{ org: any }>('anx.sphere.create', {
+      name,
+      kind: 'initiative',
+      templateRef: 'neighbourhood',
+      hosting: { placement: 'home', state: 'active' },
+      customFields: { initiativeType: 'neighbourhood' },
+      ...(opts.description ? { description: opts.description } : {}),
+      ...(opts.access ? { access: opts.access } : {}),
+      ...(opts.agents?.length ? { agents: opts.agents } : {}),
+    });
+    const created = this.summarize(org.org);
+    if (opts.objectRef) {
+      await this.annotateAppSphere(created.id, opts.objectRef, opts.label);
+    }
+    return created;
+  }
+
+  /** Spheres this Nexus app created or is annotated on (app identity only). */
+  async listAppSpheres(): Promise<SphereSummary[]> {
+    const out = await this.call<{ spheres: any[] }>('anx.sphere.app.list', {});
+    return (out.spheres || []).map((s) => this.summarize(s));
+  }
+
+  /** Map a Sphere to an app object (app identity only, after the grant). */
+  async annotateAppSphere(sphereId: string, objectRef: string, label?: string): Promise<void> {
+    await this.call('anx.sphere.app.annotate', {
+      sphereId,
+      objectRef,
+      ...(label ? { label } : {}),
+    });
+  }
+
   async archive(orgId: string): Promise<SphereSummary> {
     const out = await this.call<{ org: any }>('anx.sphere.archive', { orgId }, orgId);
     return this.summarize(out.org);

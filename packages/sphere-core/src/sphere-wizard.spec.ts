@@ -78,6 +78,17 @@ function makeFakeClient() {
           org.sphere.access = p.access;
           return { ok: true, data: { org } as T };
         }
+        case 'anx.sphere.app.list':
+          return { ok: true, data: { spheres: [...spheres.values()] } as T };
+        case 'anx.sphere.app.annotate': {
+          const org = spheres.get(p.sphereId);
+          if (!org) return { ok: false, error: { code: 'NOT_FOUND', message: 'Sphere not found' } };
+          org.sphere.appAnnotations = [
+            ...(org.sphere.appAnnotations || []),
+            { clientId: 'client-1', objectRef: p.objectRef, label: p.label },
+          ];
+          return { ok: true, data: { org } as T };
+        }
         default:
           return { ok: false, error: { code: 'COMMAND_NOT_FOUND', message: command } };
       }
@@ -191,6 +202,31 @@ describe('SphereWizard', () => {
     await wizard.get(created.id);
     const get = calls.find((c) => c.command === 'anx.sphere.get')!;
     expect(get.options).toEqual({ metadata: { routing: { targetOrgId: created.id } } });
+  });
+
+  it('creates a neighbourhood initiative and maps it to an app object', async () => {
+    const { client, calls } = makeFakeClient();
+    const wizard = new SphereWizard(client);
+    const created = await wizard.createNeighbourhoodInitiative('Neighbourhood', {
+      objectRef: 'eco-1',
+      label: 'Ecosystem 1',
+    });
+    const create = calls.find((c) => c.command === 'anx.sphere.create')!;
+    expect(create.payload).toMatchObject({
+      kind: 'initiative',
+      templateRef: 'neighbourhood',
+      hosting: { placement: 'home', state: 'active' },
+    });
+    const annotate = calls.find((c) => c.command === 'anx.sphere.app.annotate')!;
+    expect(annotate.payload).toMatchObject({ sphereId: created.id, objectRef: 'eco-1', label: 'Ecosystem 1' });
+  });
+
+  it('lists the app-visible spheres', async () => {
+    const { client } = makeFakeClient();
+    const wizard = new SphereWizard(client);
+    const created = await wizard.create('community_garden', 'Garden');
+    const list = await wizard.listAppSpheres();
+    expect(list.map((s) => s.id)).toContain(created.id);
   });
 
   it('throws a typed error when the region rejects a command', async () => {
