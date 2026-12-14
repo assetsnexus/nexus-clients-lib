@@ -1,0 +1,79 @@
+/**
+ * Command-payload crypto types (SDK side).
+ *
+ * The wire is the same as the region/sidecar: an optional `crypto` block on the
+ * command envelope. Absent = plaintext. The SDK uses WebCrypto P-256 ECDH +
+ * HKDF-SHA256 + AES-256-GCM, which works in browsers, React Native (WebCrypto
+ * polyfill) and Node 19+.
+ */
+
+export type CommandCryptoAlg =
+  | 'x25519-hkdf-sha256-aes256gcm'
+  | 'p256-hkdf-sha256-aes256gcm'
+  | 'rsa-oaep-sha256-aes256gcm';
+
+export type CommandCryptoMode = 'sealed' | 'session';
+
+export type TrustState = 'tofu' | 'verified' | 'rotated' | 'changed' | 'revoked';
+
+export interface CommandCryptoBlock {
+  v: 1;
+  mode: CommandCryptoMode;
+  keyId: string;
+  sealed?: string;
+  sessionId?: string;
+  seq?: number;
+  ct?: string;
+  aad?: string;
+}
+
+export interface CryptoContactKey {
+  keyId: string;
+  alg: CommandCryptoAlg;
+  /** base64url SPKI DER. */
+  publicKey: string;
+  revoked?: boolean;
+}
+
+/** Resolves the recipient public key for a command (e.g. the region's key). */
+export interface CryptoKeyResolver {
+  resolve(keyId: string): Promise<CryptoContactKey | null>;
+  resolveForCommand(command: string): Promise<CryptoContactKey | null>;
+}
+
+export interface CryptoRotationStatement {
+  v: 1;
+  oldKeyId: string;
+  newKeyId: string;
+  newAlg: CommandCryptoAlg;
+  newPublicKey: string;
+  notBefore: string;
+  notAfter: string;
+}
+
+export interface CryptoRotationProof {
+  statement: CryptoRotationStatement;
+  signature: string;
+}
+
+export interface CryptoTrustRecord {
+  keyId: string;
+  fingerprint: string;
+  trustState: TrustState;
+  verifiedAt?: string;
+}
+
+export class CryptoError extends Error {
+  constructor(
+    readonly code:
+      | 'CRYPTO_UNSUPPORTED'
+      | 'CRYPTO_INVALID'
+      | 'CRYPTO_KEY_UNKNOWN'
+      | 'CRYPTO_KEY_CHANGED'
+      | 'CRYPTO_KEY_REVOKED',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'CryptoError';
+  }
+}
