@@ -16,6 +16,7 @@ Publishable TypeScript packages for integrating with Nexus (Login with Nexus, co
 | [`@nexus/chat-core`](packages/chat-core) | Headless chat (framework-free) |
 | [`@nexus/chat-vue2`](packages/chat-vue2) | Vue 2.7 UI adapter (portal) |
 | [`@nexus/chat-vue3`](packages/chat-vue3) | Vue 3 reference UI (docs / partners) |
+| [`@nexus/sphere-core`](packages/sphere-core) | Framework-free Sphere (virtual org) wizard |
 
 ## Hard rules
 
@@ -47,6 +48,7 @@ Push this tree to a **single** GitLab project (recommended path: `nexus/anx-npm-
 | `packages/chat-core` | `@nexus/chat-core` |
 | `packages/chat-vue2` | `@nexus/chat-vue2` |
 | `packages/chat-vue3` | `@nexus/chat-vue3` |
+| `packages/sphere-core` | `@nexus/sphere-core` |
 
 Do not rename to `@anx/*` — portal, peers, and examples already import `@nexus/*`.
 
