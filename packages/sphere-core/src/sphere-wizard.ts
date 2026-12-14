@@ -74,6 +74,34 @@ export interface CreateSphereOptions {
   }>;
   description?: string;
   workingLanguage?: string;
+  /** Openness/access policy applied at creation. */
+  access?: SphereAccessPolicy;
+}
+
+/** Who can see a Sphere's public profile page. */
+export type SphereProfileVisibility = 'public' | 'members' | 'private';
+
+/** How people and orgs may join a Sphere. */
+export type SphereJoinPolicy = 'closed' | 'request' | 'open';
+
+/** A member role that can be applied for, with its own requirements. */
+export interface SphereJoinableRole {
+  role: string;
+  label?: string;
+  minRegulatoryBundles?: string[];
+  requiredAgreements?: string[];
+  requiresApproval?: boolean;
+  maxSlots?: number;
+}
+
+/** Openness and access policy for a Sphere. */
+export interface SphereAccessPolicy {
+  profileVisibility: SphereProfileVisibility;
+  joinPolicy: SphereJoinPolicy;
+  requiredAgreements?: string[];
+  minRegulatoryBundles?: { individual?: string[]; org?: string[] };
+  joinableRoles?: SphereJoinableRole[];
+  allowMultipleRoleApplications?: boolean;
 }
 
 export interface SphereSummary {
@@ -119,6 +147,7 @@ export class SphereWizard {
       ...(opts.description ? { description: opts.description } : {}),
       ...(opts.workingLanguage ? { workingLanguage: opts.workingLanguage } : {}),
       ...(opts.responsibleOrgs?.length ? { responsibleOrgs: opts.responsibleOrgs } : {}),
+      ...(opts.access ? { access: opts.access } : {}),
     });
     return this.summarize(org.org);
   }
@@ -142,6 +171,18 @@ export class SphereWizard {
 
   async inviteMemberOrg(orgId: string, memberOrgId: string, role = 'member'): Promise<void> {
     await this.call('anx.sphere.members.invite', { orgId, memberOrgId, role });
+  }
+
+  /** Read the Sphere's openness/access policy. */
+  async getAccess(orgId: string): Promise<SphereAccessPolicy> {
+    const out = await this.call<{ access: SphereAccessPolicy }>('anx.sphere.access.get', { orgId });
+    return out.access;
+  }
+
+  /** Replace the Sphere's openness/access policy. */
+  async setAccess(orgId: string, access: SphereAccessPolicy): Promise<SphereSummary> {
+    const out = await this.call<{ org: any }>('anx.sphere.access.set', { orgId, access });
+    return this.summarize(out.org);
   }
 
   async archive(orgId: string): Promise<SphereSummary> {

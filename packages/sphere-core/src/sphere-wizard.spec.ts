@@ -24,7 +24,7 @@ function makeFakeClient() {
             id,
             name: p.name,
             description: p.description,
-            sphere: { kind: p.kind, status: 'active', customFields: p.customFields },
+            sphere: { kind: p.kind, status: 'active', customFields: p.customFields, access: p.access },
             hosting: p.hosting,
             responsibleOrgs: p.responsibleOrgs,
           };
@@ -62,6 +62,20 @@ function makeFakeClient() {
         case 'anx.sphere.promote': {
           const org = spheres.get(p.orgId);
           if (org) org.sphere.status = 'promoted';
+          return { ok: true, data: { org } as T };
+        }
+        case 'anx.sphere.access.get': {
+          const org = spheres.get(p.orgId);
+          if (!org) return { ok: false, error: { code: 'NOT_FOUND', message: 'Sphere not found' } };
+          return {
+            ok: true,
+            data: { access: org.sphere.access ?? { profileVisibility: 'private', joinPolicy: 'closed' } } as T,
+          };
+        }
+        case 'anx.sphere.access.set': {
+          const org = spheres.get(p.orgId);
+          if (!org) return { ok: false, error: { code: 'NOT_FOUND', message: 'Sphere not found' } };
+          org.sphere.access = p.access;
           return { ok: true, data: { org } as T };
         }
         default:
@@ -106,6 +120,29 @@ describe('SphereWizard', () => {
     const create = calls.find((c) => c.command === 'anx.sphere.create')!;
     expect(create.payload.description).toBe('A shared solar park');
     expect(create.payload.responsibleOrgs).toEqual([{ orgId: 'org-1', roles: ['billing'] }]);
+  });
+
+  it('applies an access policy at creation and can read/update it', async () => {
+    const { client, calls } = makeFakeClient();
+    const wizard = new SphereWizard(client);
+    const access = {
+      profileVisibility: 'public' as const,
+      joinPolicy: 'request' as const,
+      requiredAgreements: ['cooperation', 'nda'],
+      minRegulatoryBundles: { individual: ['IDENTIFICATION_L1'], org: ['BUSINESS_VERIFICATION_L1'] },
+      joinableRoles: [{ role: 'member', requiresApproval: true }],
+      allowMultipleRoleApplications: true,
+    };
+    const created = await wizard.create('community_garden', 'Garden', { access });
+    const create = calls.find((c) => c.command === 'anx.sphere.create')!;
+    expect(create.payload.access).toEqual(access);
+
+    const fetched = await wizard.getAccess(created.id);
+    expect(fetched).toEqual(access);
+
+    const updated = await wizard.setAccess(created.id, { profileVisibility: 'members', joinPolicy: 'closed' });
+    expect(updated.id).toBe(created.id);
+    expect((await wizard.getAccess(created.id)).profileVisibility).toBe('members');
   });
 
   it('lists created spheres and reads one back', async () => {
