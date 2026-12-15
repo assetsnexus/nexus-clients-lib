@@ -52,7 +52,7 @@ describe('createRegionCommandClient crypto', () => {
       ok: boolean;
       data: unknown;
     };
-    expect(crypto.seal).toHaveBeenCalledWith('anx.test', { a: 1 });
+    expect(crypto.seal).toHaveBeenCalledWith('anx.test', { a: 1 }, expect.any(String));
     const init = (fetchFn.mock.calls[0] as unknown[])[1] as { body: string };
     const body = JSON.parse(init.body);
     expect(body.payload).toEqual({});

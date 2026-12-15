@@ -370,6 +370,7 @@ export type RegionCommandCryptoAdapter = {
   seal(
     command: string,
     payload: Record<string, unknown>,
+    requestId: string,
   ): Promise<{ crypto: unknown; payload: Record<string, unknown> } | null>;
   unseal(response: unknown): Promise<unknown>;
 };

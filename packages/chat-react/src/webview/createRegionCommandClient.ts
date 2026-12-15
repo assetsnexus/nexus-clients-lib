@@ -30,6 +30,7 @@ export type RegionCommandCryptoAdapter = {
   seal(
     command: string,
     payload: Record<string, unknown>,
+    requestId: string,
   ): Promise<{ crypto: unknown; payload: Record<string, unknown> } | null>;
   unseal(response: unknown): Promise<unknown>;
 };
@@ -54,7 +55,7 @@ export function createRegionCommandClient(
       let outboundPayload = payload || {};
       let cryptoBlock: unknown = null;
       if (opts.crypto?.enabled) {
-        const sealed = await opts.crypto.seal(command, outboundPayload);
+        const sealed = await opts.crypto.seal(command, outboundPayload, requestId);
         if (sealed?.crypto) {
           outboundPayload = sealed.payload ?? {};
           cryptoBlock = sealed.crypto;
