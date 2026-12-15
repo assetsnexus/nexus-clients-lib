@@ -12,6 +12,8 @@
  * with `@nexus/commands-client`'s `NexusClient` and with a fake in tests.
  */
 
+import type { SphereKind } from './sphere-types';
+
 export type SphereInitiativeType =
   | 'community_garden'
   | 'energy_cooperative'
@@ -20,7 +22,7 @@ export type SphereInitiativeType =
 export type SpherePlacement = 'home' | 'managed' | 'self_hosted';
 
 export interface SphereInitiativeSpec {
-  kind: 'initiative' | 'community' | 'partnership' | 'custom';
+  kind: SphereKind;
   placement: SpherePlacement;
   /** App-defined fields stored opaquely on the Sphere. */
   customFields: Record<string, unknown>;
