@@ -81,16 +81,16 @@ Local portal development keeps `file:../anx-npm-modules/packages/...` — no Git
 
 ## Install from GitHub (external apps)
 
-The public mirror is `github.com/assetsnexus/nexus-clients-lib`. Release tags such as `sdk-v0.5.32` cover `@nexus/commands-client`, `@nexus/webhooks`, and `@nexus/privacy` together. `dist/` is not in git. Each of those packages runs `prepare` on install (`scripts/git-prepare.mjs`), which builds one package at a time so privacy can typecheck against the webhooks declarations. Its `tsconfig` does not depend on the monorepo root.
+The public mirror is `github.com/assetsnexus/nexus-clients-lib`. Release tags such as `sdk-v0.5.33` cover `@nexus/commands-client`, `@nexus/webhooks`, and `@nexus/privacy` together. `dist/` is not in git. Each of those packages runs `prepare` on install (`scripts/git-prepare.mjs`), which builds one package at a time so privacy can typecheck against the webhooks declarations. Its `tsconfig` does not depend on the monorepo root.
 
 pnpm 10:
 
 ```json
 {
   "dependencies": {
-    "@nexus/commands-client": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.32&path:/packages/commands-client",
-    "@nexus/webhooks": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.32&path:/packages/webhooks",
-    "@nexus/privacy": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.32&path:/packages/privacy"
+    "@nexus/commands-client": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.33&path:/packages/commands-client",
+    "@nexus/webhooks": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.33&path:/packages/webhooks",
+    "@nexus/privacy": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.33&path:/packages/privacy"
   },
   "pnpm": {
     "onlyBuiltDependencies": ["@nexus/commands-client", "@nexus/webhooks", "@nexus/privacy"]
@@ -105,9 +105,9 @@ Chat UI packages ship from the same tag (they build via their own `prepare` scri
 ```json
 {
   "dependencies": {
-    "@nexus/chat-core": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.32&path:/packages/chat-core",
-    "@nexus/chat-react": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.32&path:/packages/chat-react",
-    "@nexus/page-agent": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.32&path:/packages/page-agent"
+    "@nexus/chat-core": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.33&path:/packages/chat-core",
+    "@nexus/chat-react": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.33&path:/packages/chat-react",
+    "@nexus/page-agent": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.33&path:/packages/page-agent"
   },
   "pnpm": {
     "onlyBuiltDependencies": ["@nexus/chat-core", "@nexus/chat-react", "@nexus/page-agent"]
@@ -126,7 +126,7 @@ The same tag also ships `@nexus/chat-vue2`, `@nexus/chat-vue3`,
 `@nexus/voice-capture`, `@nexus/storage-browser`, and `@nexus/wake-word` — add any you
 depend on to `onlyBuiltDependencies` the same way.
 
-### Spheres (`sdk-v0.5.32`)
+### Spheres (`sdk-v0.5.33`)
 
 `@nexus/sphere-core` is a framework-free wizard for Spheres (virtual orgs):
 create, read, checklist, invite, archive/restore/promote.
@@ -134,12 +134,12 @@ create, read, checklist, invite, archive/restore/promote.
 ```json
 {
   "dependencies": {
-    "@nexus/sphere-core": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.32&path:/packages/sphere-core"
+    "@nexus/sphere-core": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.33&path:/packages/sphere-core"
   }
 }
 ```
 
-### Canvases (`sdk-v0.5.32`)
+### Canvases (`sdk-v0.5.33`)
 
 `@nexus/canvas` is the framework-free canvas core (paths, manifest, sandbox,
 storage commands, document loader, live-reload watcher, portable opener) and
@@ -149,8 +149,8 @@ folder with `manifest.json` + an entry file, stored in a normal storage bucket.
 ```json
 {
   "dependencies": {
-    "@nexus/canvas": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.32&path:/packages/canvas",
-    "@nexus/canvas-react": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.32&path:/packages/canvas-react"
+    "@nexus/canvas": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.33&path:/packages/canvas",
+    "@nexus/canvas-react": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.33&path:/packages/canvas-react"
   },
   "pnpm": {
     "onlyBuiltDependencies": ["@nexus/canvas", "@nexus/canvas-react"]
@@ -162,6 +162,18 @@ folder with `manifest.json` + an entry file, stored in a normal storage bucket.
 canvas commands are the generic storage commands (`anx.storage.file.read-text`,
 `apply-edits`, `create-text`, `stream-token`), so the same rail works for any
 file-backed surface, not only canvases.
+
+### Post-quantum and key helpers (`sdk-v0.5.33`)
+
+`@nexus/keys-core` is the generic key-export archive (`anxkeyexport` v1 `scrypt`/`rsa` + v2 `mlkem`) and the expiring/cancelable share-link helpers. `@nexus/commands-client` gains opt-in command-payload encryption (`NexusClient({ crypto: true })`) and key-change warnings/rehandshake. Both are additive; existing apps need no change. Requires Node.js 24+ (native ML-KEM/ML-DSA and the TLS hybrid group).
+
+```json
+{
+  "dependencies": {
+    "@nexus/keys-core": "github:assetsnexus/nexus-clients-lib#sdk-v0.5.33&path:/packages/keys-core"
+  }
+}
+```
 
 ### Cross-app app-kit helpers (`sdk-v0.5.19`)
 
