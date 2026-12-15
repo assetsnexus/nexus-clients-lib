@@ -6792,3 +6792,5 @@ export function assertAiDisclosureAlwaysOn(state: ChatState): void {
     throw new Error('hideAiDisclosure is not a valid feature flag');
   }
 }
+
+export * from './rooms/room-crypto.js';
