@@ -80,7 +80,10 @@ describe('room-crypto (client_v1)', () => {
     const wrapped = await wrapRoomKeyForDevice(ROOM_KEY, device.publicKey);
     const client = fakeClient((command) => {
       if (command === 'anx.communicate.rooms.get') {
-        return { wrappedKeys: [{ deviceId: device.deviceId, wrappedKey: wrapped }] };
+        return {
+          encryptionMode: 'client_v1',
+          wrappedKeys: [{ deviceId: device.deviceId, wrappedKey: wrapped }],
+        };
       }
       return {};
     });
@@ -90,10 +93,88 @@ describe('room-crypto (client_v1)', () => {
 
   it('returns null when the room has no wrapped key for this device', async () => {
     const client = fakeClient((command) => {
-      if (command === 'anx.communicate.rooms.get') return { wrappedKeys: [] };
+      if (command === 'anx.communicate.rooms.get') {
+        return { encryptionMode: 'client_v1', wrappedKeys: [] };
+      }
       return {};
     });
     const crypto = createRoomCrypto({ client, store: memoryStore() });
     expect(await crypto.getRoomKey('room-1')).toBeNull();
+  });
+
+  it('returns null for a non-client_v1 room without publishing a device key', async () => {
+    const calls: string[] = [];
+    const client = fakeClient((command) => {
+      calls.push(command);
+      if (command === 'anx.communicate.rooms.get') return { encryptionMode: 'server_group_v1' };
+      return {};
+    });
+    const crypto = createRoomCrypto({ client, store: memoryStore() });
+    expect(await crypto.getRoomKey('room-1')).toBeNull();
+    expect(calls).not.toContain('anx.communicate.rooms.device-keys.upsert');
+  });
+
+  it('upgradeRoom wraps the room key for member devices', async () => {
+    const peer = createRoomCrypto({ client: fakeClient(() => ({})), store: memoryStore() });
+    const peerDevice = await peer.ensureDeviceKey();
+    const calls: Array<{ command: string; payload: any }> = [];
+    const client = fakeClient((command, payload) => {
+      calls.push({ command, payload });
+      if (command === 'anx.communicate.rooms.get') {
+        return { encryptionMode: 'client_v1', participants: [{ type: 'user', id: 'u1' }] };
+      }
+      if (command === 'anx.communicate.rooms.device-keys.peer') {
+        return [{ deviceId: peerDevice.deviceId, publicKey: peerDevice.publicKey }];
+      }
+      return {};
+    });
+    const crypto = createRoomCrypto({ client, store: memoryStore() });
+    await crypto.upgradeRoom('room-1');
+    const upserts = calls.filter(
+      (c) => c.command === 'anx.communicate.rooms.wrapped-keys.upsert',
+    );
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0].payload.recipientUserId).toBe('u1');
+    expect(upserts[0].payload.deviceId).toBe(peerDevice.deviceId);
+    expect(calls.some((c) => c.command === 'anx.communicate.rooms.encryption.upgrade')).toBe(true);
+  });
+
+  it('downgradeRoom sends the plaintext room key', async () => {
+    const store = memoryStore();
+    const bootstrap = createRoomCrypto({ client: fakeClient(() => ({})), store });
+    const device = await bootstrap.ensureDeviceKey();
+    const wrapped = await wrapRoomKeyForDevice(ROOM_KEY, device.publicKey);
+    const calls: Array<{ command: string; payload: any }> = [];
+    const client = fakeClient((command, payload) => {
+      calls.push({ command, payload });
+      if (command === 'anx.communicate.rooms.get') {
+        return {
+          encryptionMode: 'client_v1',
+          wrappedKeys: [{ deviceId: device.deviceId, wrappedKey: wrapped }],
+        };
+      }
+      return {};
+    });
+    const crypto = createRoomCrypto({ client, store });
+    await crypto.downgradeRoom('room-1');
+    const downgrade = calls.find(
+      (c) => c.command === 'anx.communicate.rooms.encryption.downgrade',
+    );
+    expect(downgrade?.payload.plainRoomKey).toBe(ROOM_KEY);
+  });
+
+  it('rejects a tampered wrapped key', async () => {
+    const crypto = createRoomCrypto({ client: fakeClient(() => ({})), store: memoryStore() });
+    const device = await crypto.ensureDeviceKey();
+    const wrapped = await wrapRoomKeyForDevice(ROOM_KEY, device.publicKey);
+    const bytes = Buffer.from(wrapped, 'base64url');
+    bytes[bytes.length - 1] ^= 0xff;
+    await expect(unwrapRoomKeyForDevice(bytes.toString('base64url'), device)).rejects.toThrow();
+  });
+
+  it('rejects decrypting with the wrong room key', async () => {
+    const encrypted = await encryptRoomPayload(ROOM_KEY, 'hello');
+    const wrong = Buffer.alloc(32, 1).toString('base64url');
+    await expect(decryptRoomPayload(wrong, encrypted)).rejects.toThrow();
   });
 });

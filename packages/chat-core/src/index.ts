@@ -4359,6 +4359,12 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
       };
     },
     async upgradeRoomEncryption(input) {
+      // With client crypto, generate the room key and wrap it for every member
+      // device before flipping the room to client_v1.
+      if (opts.roomCrypto) {
+        await opts.roomCrypto.upgradeRoom(input.roomId);
+        return { roomId: input.roomId, encryptionMode: 'client_v1' };
+      }
       const result = (await opts.client.send('anx.communicate.rooms.encryption.upgrade', {
         roomId: input.roomId,
         targetMode: input.targetMode,
@@ -4374,6 +4380,12 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
       };
     },
     async downgradeRoomEncryption(input) {
+      // With client crypto, the room key is cached locally; send it so the
+      // server can re-wrap it under the server group key.
+      if (opts.roomCrypto) {
+        await opts.roomCrypto.downgradeRoom(input.roomId);
+        return { roomId: input.roomId, encryptionMode: 'server_group_v1' };
+      }
       const payload: Record<string, unknown> = {
         roomId: input.roomId,
         targetMode: input.targetMode,

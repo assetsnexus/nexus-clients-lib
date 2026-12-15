@@ -288,8 +288,11 @@ export function createRoomCrypto(opts: {
   async function getRoomKey(roomId: string): Promise<string | null> {
     const cached = await store.loadRoomKey(roomId);
     if (cached) return cached;
-    const device = await ensureDeviceKey();
     const room = unwrapData(await client.send('anx.communicate.rooms.get', { roomId }));
+    // Only a client_v1 room has wrapped keys; do not publish a device key for a
+    // plaintext room.
+    if (room?.encryptionMode !== 'client_v1') return null;
+    const device = await ensureDeviceKey();
     const wrapped = Array.isArray(room?.wrappedKeys) ? room.wrappedKeys : [];
     const entry = wrapped.find(
       (row: { deviceId?: string }) => row && row.deviceId === device.deviceId,

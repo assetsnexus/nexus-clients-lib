@@ -109,4 +109,69 @@ describe('NexusClient command crypto', () => {
     expect(captured!.payload).toEqual({ a: 1 });
     expect(captured!.crypto).toBeUndefined();
   });
+
+  it('throws CRYPTO_KEY_UNKNOWN when no recipient key is available', async () => {
+    const { crypto } = await makeCrypto();
+    const client = new NexusClient({
+      baseUrl: 'https://region.test',
+      crypto: {
+        ...crypto,
+        resolver: { resolve: async () => null, resolveForCommand: async () => null },
+      },
+      transport: {
+        async request() {
+          throw new Error('should not send');
+        },
+      },
+    });
+    await expect(client.send('anx.test', { a: 1 }, { crypto: true })).rejects.toMatchObject({
+      code: 'CRYPTO_KEY_UNKNOWN',
+    });
+  });
+
+  it('rejects a non-sealed response', async () => {
+    const { crypto } = await makeCrypto();
+    const client = new NexusClient({
+      baseUrl: 'https://region.test',
+      crypto,
+      transport: {
+        async request() {
+          return {
+            status: 200,
+            headers: new Headers(),
+            text: JSON.stringify({
+              responseCode: 200,
+              crypto: { v: 1, mode: 'session', keyId: 'x', sessionId: 's', seq: 1, ct: 'AAAA' },
+            }),
+          };
+        },
+      },
+    });
+    await expect(client.send('anx.test', { a: 1 }, { crypto: true })).rejects.toMatchObject({
+      code: 'CRYPTO_UNSUPPORTED',
+    });
+  });
+
+  it('rejects a tampered response', async () => {
+    const { crypto } = await makeCrypto();
+    const client = new NexusClient({
+      baseUrl: 'https://region.test',
+      crypto,
+      transport: {
+        async request() {
+          return {
+            status: 200,
+            headers: new Headers(),
+            text: JSON.stringify({
+              responseCode: 200,
+              crypto: { v: 1, mode: 'sealed', keyId: 'client-key', sealed: 'AAAA' },
+            }),
+          };
+        },
+      },
+    });
+    await expect(client.send('anx.test', { a: 1 }, { crypto: true })).rejects.toMatchObject({
+      code: 'CRYPTO_INVALID',
+    });
+  });
 });
