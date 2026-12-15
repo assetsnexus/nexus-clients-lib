@@ -7,6 +7,7 @@ const dts = `import type { ComponentType, PointerEvent, ReactNode } from 'react'
 export type {
   NexusChat,
   CreateNexusChatOptions,
+  RoomCrypto,
   ChatContact,
   ChatTurn,
   ChatFeatures,
@@ -28,9 +29,12 @@ export type {
 export declare function createNexusChat(...args: unknown[]): import('@nexus/chat-core').NexusChat;
 export declare const DEFAULT_FEATURES: import('@nexus/chat-core').ChatFeatures;
 export declare function findChatContact(...args: unknown[]): import('@nexus/chat-core').ChatContact | null;
+export declare function createRoomCrypto(...args: unknown[]): import('@nexus/chat-core').RoomCrypto;
 
 export declare const NexusChatApp: ComponentType<NexusChatAppProps>;
 export type NexusChatAppProps = Record<string, unknown> & {
+  /** Client-side E2E (client_v1) room crypto (device key + room-key wrap). */
+  roomCrypto?: import('@nexus/chat-core').RoomCrypto;
   /** Active theme mode for the 3D stage (dark/light). */
   themeMode?: 'dark' | 'light';
   /** Standing client tools, registered on the internal controller. */

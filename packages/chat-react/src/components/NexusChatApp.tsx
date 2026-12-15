@@ -8,6 +8,7 @@ import {
   parseLockedAgent,
   MemoryChatCacheAdapter,
   type ConversationListMode,
+  type RoomCrypto,
   resolveReasoningEffortLevels,
   sessionErrorAfterFailure,
   type ChatHooks,
@@ -172,6 +173,8 @@ export type NexusChatAppProps = {
   chat?: NexusChat;
   createOptions?: CreateNexusChatOptions;
   client?: CommandClient;
+  /** Client-side E2E (`client_v1`) room crypto (device key + room-key wrap). */
+  roomCrypto?: RoomCrypto;
   theme?: NexusChatTheme;
   /** Active theme mode for the 3D stage (dark/light). */
   themeMode?: 'dark' | 'light';
@@ -478,6 +481,7 @@ export function NexusChatApp({
   chat: chatProp,
   createOptions,
   client: clientProp,
+  roomCrypto: roomCryptoProp,
   theme,
   themeMode,
   slots,
@@ -689,6 +693,7 @@ export function NexusChatApp({
     return createNexusChat({
       ...createOptions,
       client: resolvedClient,
+      roomCrypto: roomCryptoProp ?? createOptions?.roomCrypto,
       hooks,
       features: { ...createOptions?.features, ...coreFeaturesFromReact(features) },
       lockedAgent: lockedAgent ?? createOptions?.lockedAgent ?? null,
@@ -701,7 +706,7 @@ export function NexusChatApp({
         : createOptions?.clientTools,
       pageTools: pageToolsPropRef.current ?? createOptions?.pageTools ?? null,
     });
-  }, [chatProp, clientProp, createOptions, features, lockedAgent, fallbackTransport]);
+  }, [chatProp, clientProp, createOptions, features, lockedAgent, fallbackTransport, roomCryptoProp]);
 
   useEffect(() => {
     chat.setHostPageContext(pageContext ?? null);

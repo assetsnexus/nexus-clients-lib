@@ -283,6 +283,7 @@ export {
 
 export {
   createNexusChat,
+  createRoomCrypto,
   DEFAULT_FEATURES,
   findChatContact,
   createVoiceModeState,
@@ -298,6 +299,7 @@ export {
 export type {
   NexusChat,
   CreateNexusChatOptions,
+  RoomCrypto,
   LockedAgent,
   ChatContact,
   ChatTurn,
