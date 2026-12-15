@@ -21,6 +21,20 @@ the region uses.
 Authority/policy (org owner/special role, region admin/dual control), 2FA
 authorization metadata, dynamic-linking hashes and internal identifiers.
 
+## Key backup is optional (and app-declared)
+
+Nexus pulling a user's/org's keys and backups on a **user-triggered export** is
+**optional**. It is a compliance setting on the integrating app's manifest, not a
+platform default: most cloud apps do not implement it, and an app may instead
+manage its own keys and backups. It matters for compliance regimes such as
+BSI C5 (key management / key backup).
+
+**Recommended:** an app that stores user/org data should declare, in its
+manifest, a backup/restore component (a Docker image ref) that Nexus installs on
+the asset-based Spheres it runs on, so users and orgs can back up their data and
+keys for recovery. The component reuses this package's archive format; the
+region keeps the authority/2FA policy.
+
 ## Usage
 
 ```ts
