@@ -300,7 +300,59 @@ export function createRoomCrypto(opts: {
     if (!entry?.wrappedKey) return null;
     const roomKey = await unwrapRoomKeyForDevice(entry.wrappedKey, device);
     await store.saveRoomKey(roomId, roomKey);
+    // Best-effort: wrap the room key for any device that joined since the last
+    // wrap (e.g. a member's second device). A failure must not block the read.
+    try {
+      await rewrapForNewDevices(roomId, roomKey, device);
+    } catch {
+      // ignore
+    }
     return roomKey;
+  }
+
+  /**
+   * Wrap the room key for any member device that has no `wrappedKeys` entry yet.
+   * Called by an existing device (which holds the room key) so a newly added
+   * device can decrypt the room.
+   */
+  async function rewrapForNewDevices(
+    roomId: string,
+    roomKey: string,
+    device: StoredDeviceKey,
+  ): Promise<void> {
+    const room = unwrapData(await client.send('anx.communicate.rooms.get', { roomId }));
+    if (room?.encryptionMode !== 'client_v1') return;
+    const existing = new Set(
+      (Array.isArray(room.wrappedKeys) ? room.wrappedKeys : []).map(
+        (row: { deviceId?: string }) => row?.deviceId,
+      ),
+    );
+    const members = (Array.isArray(room.participants) ? room.participants : [])
+      .filter((p: { type?: string }) => p && p.type === 'user')
+      .map((p: { id: string }) => p.id);
+    for (const userId of members) {
+      let devices: Array<{ deviceId?: string; publicKey?: string }> = [];
+      try {
+        devices = unwrapData(
+          await client.send('anx.communicate.rooms.device-keys.peer', { targetUserId: userId }),
+        );
+      } catch {
+        continue;
+      }
+      for (const d of devices || []) {
+        if (!d?.deviceId || !d?.publicKey || existing.has(d.deviceId)) continue;
+        unwrapData(
+          await client.send('anx.communicate.rooms.wrapped-keys.upsert', {
+            roomId,
+            recipientUserId: userId,
+            deviceId: d.deviceId,
+            algorithm: 'p256',
+            wrappedKey: await wrapRoomKeyForDevice(roomKey, d.publicKey),
+            senderDeviceId: device.deviceId,
+          }),
+        );
+      }
+    }
   }
 
   async function upgradeRoom(roomId: string): Promise<void> {
@@ -317,16 +369,25 @@ export function createRoomCrypto(opts: {
         devices = unwrapData(
           await client.send('anx.communicate.rooms.device-keys.peer', { targetUserId: userId }),
         );
-      } catch {
-        devices = [];
+      } catch (err) {
+        // Fail closed: a member we cannot wrap for would be locked out of the
+        // room, so do not flip it to client_v1.
+        throw new Error(
+          `Cannot upgrade: device keys for member ${userId} are unavailable (${
+            err instanceof Error ? err.message : String(err)
+          })`,
+        );
       }
-      for (const d of devices || []) {
-        if (!d?.deviceId || !d?.publicKey) continue;
+      const usable = (devices || []).filter((d) => d?.deviceId && d?.publicKey);
+      if (!usable.length) {
+        throw new Error(`Cannot upgrade: member ${userId} has no published device key`);
+      }
+      for (const d of usable) {
         wrappedKeys.push({
           recipientUserId: userId,
           deviceId: d.deviceId,
           algorithm: 'p256',
-          wrappedKey: await wrapRoomKeyForDevice(roomKey, d.publicKey),
+          wrappedKey: await wrapRoomKeyForDevice(roomKey, d.publicKey!),
           senderDeviceId: device.deviceId,
         });
       }
