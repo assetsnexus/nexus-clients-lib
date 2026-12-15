@@ -68,6 +68,8 @@ export interface ChatRequest {
   parameters?: Record<string, unknown>;
   billTo?: BillTo;
   compliance?: ComplianceConfig;
+  /** Per-call override for the platform-paid billing fallback. */
+  onBillingFallback?: (event: BillingFallbackEvent) => void;
   signal?: AbortSignal;
 }
 
@@ -80,6 +82,8 @@ export interface EmbeddingsRequest {
   parameters?: Record<string, unknown>;
   billTo?: BillTo;
   compliance?: ComplianceConfig;
+  /** Per-call override for the platform-paid billing fallback. */
+  onBillingFallback?: (event: BillingFallbackEvent) => void;
   signal?: AbortSignal;
 }
 
@@ -159,6 +163,17 @@ export interface NexusInferenceConfig {
    * falls back (degraded mode, the app pays).
    */
   fallbackWithBillTo?: 'network-only' | 'never' | 'all';
+  /**
+   * What to do when a `billTo` call hits a Nexus **billing** error for the
+   * target user.
+   *
+   * - `fail` (default) — the request fails; the app must not silently pay.
+   * - `platform-fallback` — fall back to the app's own env keys (platform-paid)
+   *   and emit a `billing-fallback` event so the platform can track it.
+   */
+  billToBillingFailure?: 'fail' | 'platform-fallback';
+  /** Called when a `billTo` call falls back to platform-paid. */
+  onBillingFallback?: (event: BillingFallbackEvent) => void;
   /** Error codes that must never fall back (e.g. a tenant subscription error). */
   noFallbackCodes?: string[];
   circuitBreaker?: CircuitBreakerConfig;
@@ -197,8 +212,23 @@ export interface UsageInfo {
   costUsd?: number | null;
 }
 
+/**
+ * Emitted when a `billTo` call hits a Nexus billing error and the client is
+ * configured to fall back to platform-paid (`billToBillingFailure:
+ * 'platform-fallback'`). The platform uses this to track who it paid for.
+ */
+export interface BillingFallbackEvent {
+  billTo: BillTo;
+  model: string;
+  capability: Capability;
+  error: InferenceError;
+  /** The provider that will pay instead (an env provider). */
+  platformProvider: ProviderName;
+}
+
 export type InferenceEvent =
   | { type: 'request'; provider: ProviderName; model: string; capability: Capability; billTo?: BillTo }
+  | ({ type: 'billing-fallback' } & BillingFallbackEvent)
   | {
       type: 'response';
       provider: ProviderName;
@@ -249,6 +279,7 @@ export interface ChatBuilder {
   onError(handler: (error: InferenceError) => void): this;
   onTimeout(handler: (error: InferenceError) => void): this;
   onUsage(handler: (usage: UsageInfo) => void): this;
+  onBillingFallback(handler: (event: BillingFallbackEvent) => void): this;
   run(): Promise<unknown>;
 }
 
@@ -266,6 +297,7 @@ export interface EmbeddingsBuilder {
   onError(handler: (error: InferenceError) => void): this;
   onTimeout(handler: (error: InferenceError) => void): this;
   onUsage(handler: (usage: UsageInfo) => void): this;
+  onBillingFallback(handler: (event: BillingFallbackEvent) => void): this;
   run(): Promise<unknown>;
 }
 
@@ -399,6 +431,8 @@ function shouldFallback(
   const billing = error.status === 401 || error.status === 402 || error.status === 403;
   const notFound = error.status === 404;
   if (billToPresent && error.provider === 'nexus') {
+    // Explicit opt-in: the platform pays for a user whose subscription failed.
+    if (billing && config.billToBillingFailure === 'platform-fallback') return true;
     const mode = config.fallbackWithBillTo ?? 'network-only';
     if (mode === 'never') return false;
     if (mode === 'network-only') return network || notFound;
@@ -742,6 +776,25 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
           if (name === 'nexus' && (error.status == null || error.status >= 500)) recordNexusFailure();
           lastError = error;
           emit({ type: 'error', provider: name, model: candidate.model, capability, error, ...(req.billTo ? { billTo: req.billTo } : {}) });
+          const billing = error.status === 401 || error.status === 402 || error.status === 403;
+          const platformFallback =
+            billToPresent &&
+            name === 'nexus' &&
+            billing &&
+            config.billToBillingFailure === 'platform-fallback';
+          if (platformFallback && req.billTo) {
+            const platformProvider = order[order.indexOf(name) + 1] ?? name;
+            const event: BillingFallbackEvent = {
+              billTo: req.billTo,
+              model: candidate.model,
+              capability,
+              error,
+              platformProvider,
+            };
+            emit({ type: 'billing-fallback', ...event });
+            config.onBillingFallback?.(event);
+            req.onBillingFallback?.(event);
+          }
           if (!shouldFallback(error, config, billToPresent)) throw error;
           const next = order[order.indexOf(name) + 1];
           if (next) emit({ type: 'fallback', from: name, to: next, reason: error.code ?? String(error.status ?? 'network'), error });
@@ -810,6 +863,7 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
       onError() { return builder; },
       onTimeout(handler) { onTimeout = handler; return builder; },
       onUsage(handler) { onUsage = handler; return builder; },
+      onBillingFallback(handler) { state.onBillingFallback = handler; return builder; },
       run() {
         const candidates = candidatesFor('completion', state);
         const merged = { ...state, ...(state.parameters ? { parameters: state.parameters } : {}) };
@@ -849,6 +903,7 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
       onError() { return builder; },
       onTimeout(handler) { onTimeout = handler; return builder; },
       onUsage(handler) { onUsage = handler; return builder; },
+      onBillingFallback(handler) { state.onBillingFallback = handler; return builder; },
       run() {
         const candidates = candidatesFor('embeddings', state);
         const promise = run('embeddings', state, candidates);

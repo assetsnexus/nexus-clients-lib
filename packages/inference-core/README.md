@@ -130,6 +130,20 @@ await ai.chat({ messages: [...], billTo: { subscriptionId: 'sub_123' } });
 | present | network / 5xx | fall back by default (`network-only`) |
 | present | billing | **terminal** — the app must not silently pay for the user |
 
+Set `billToBillingFailure: 'platform-fallback'` to opt into the app paying for a
+user whose subscription failed. A `billing-fallback` event (and an
+`onBillingFallback` handler, config-level or per call) reports the billTo, the
+error and the platform provider that paid, so the platform can track the cost:
+
+```ts
+const ai = createInference({ billToBillingFailure: 'platform-fallback' });
+ai.on('billing-fallback', (e) => ledger.recordPlatformPaid(e.billTo, e.platformProvider));
+
+await ai.chat().billTo({ subscriptionId: 'sub_123' }).user('Hi')
+  .onBillingFallback((e) => ledger.record(e))
+  .run();
+```
+
 ## Events
 
 ```ts

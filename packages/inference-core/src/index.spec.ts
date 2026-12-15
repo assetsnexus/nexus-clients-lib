@@ -301,3 +301,63 @@ describe('fluent builder, events, circuit breaker, compliance', () => {
     expect(seen).toEqual(['m1']);
   });
 });
+
+describe('billTo billing-failure policy', () => {
+  const nexusEnv = {
+    NEXUS_AI_API_URL: 'https://nexus.example/api/v1',
+    NEXUS_AI_API_KEY: 'anx-pk_test',
+    OPENAI_API_KEY: 'openai-key',
+  };
+
+  it('fails by default when the user subscription cannot pay', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(402, { code: 'SUBSCRIPTION_REQUIRED' }));
+    const ai = createInference({ env: nexusEnv, fetchImpl: fetchImpl as never });
+    await expect(
+      ai.chat({ messages: [{ role: 'user', content: 'hi' }], billTo: { subscriptionId: 'sub_1' } }),
+    ).rejects.toBeInstanceOf(InferenceError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to platform-paid and emits billing-fallback when configured', async () => {
+    const events: any[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes('nexus.example')) return jsonResponse(402, { code: 'SUBSCRIPTION_REQUIRED' });
+      return jsonResponse(200, { ok: 'openai' });
+    });
+    const ai = createInference({
+      env: nexusEnv,
+      billToBillingFailure: 'platform-fallback',
+      fetchImpl: fetchImpl as never,
+      onEvent: (e) => events.push(e),
+    });
+    await expect(
+      ai.chat({ messages: [{ role: 'user', content: 'hi' }], billTo: { subscriptionId: 'sub_1' } }),
+    ).resolves.toEqual({ ok: 'openai' });
+    expect(ai.lastProvider).toBe('openai');
+    const fallback = events.find((e) => e.type === 'billing-fallback');
+    expect(fallback).toBeTruthy();
+    expect(fallback.billTo).toEqual({ subscriptionId: 'sub_1' });
+    expect(fallback.platformProvider).toBe('openai');
+  });
+
+  it('calls a per-call onBillingFallback handler', async () => {
+    const seen: any[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes('nexus.example')) return jsonResponse(402, { code: 'SUBSCRIPTION_REQUIRED' });
+      return jsonResponse(200, { ok: 'openai' });
+    });
+    const ai = createInference({
+      env: nexusEnv,
+      billToBillingFailure: 'platform-fallback',
+      fetchImpl: fetchImpl as never,
+    });
+    await ai
+      .chat()
+      .billTo({ subscriptionId: 'sub_1' })
+      .user('hi')
+      .onBillingFallback((e) => seen.push(e))
+      .run();
+    expect(seen).toHaveLength(1);
+    expect(seen[0].billTo).toEqual({ subscriptionId: 'sub_1' });
+  });
+});
