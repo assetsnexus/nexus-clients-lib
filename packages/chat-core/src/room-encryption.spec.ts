@@ -46,4 +46,37 @@ describe('room encryption with roomCrypto', () => {
     expect(calls).toEqual(['room-1']);
     expect(res.encryptionMode).toBe('server_group_v1');
   });
+
+  it('sendRoomMessage encrypts when roomCrypto has a room key', async () => {
+    const sent: Array<{ command: string; payload: any }> = [];
+    const client = {
+      async send(command: string, payload?: any) {
+        sent.push({ command, payload });
+        return { ok: true, data: {} };
+      },
+    };
+    const roomCrypto = {
+      getRoomKey: async () => 'room-key',
+      encryptPayload: async (_key: string, text: string) => `enc(${text})`,
+    };
+    const chat = createNexusChat({ client: client as never, roomCrypto: roomCrypto as never });
+    await chat.sendRoomMessage('room-1', 'hello');
+    const send = sent.find((c) => c.command === 'anx.communicate.rooms.message.send');
+    expect(send?.payload.text).toBe('enc(hello)');
+  });
+
+  it('sendRoomMessage sends plaintext when the room has no key', async () => {
+    const sent: Array<{ command: string; payload: any }> = [];
+    const client = {
+      async send(command: string, payload?: any) {
+        sent.push({ command, payload });
+        return { ok: true, data: {} };
+      },
+    };
+    const roomCrypto = { getRoomKey: async () => null, encryptPayload: async () => 'x' };
+    const chat = createNexusChat({ client: client as never, roomCrypto: roomCrypto as never });
+    await chat.sendRoomMessage('room-1', 'hello');
+    const send = sent.find((c) => c.command === 'anx.communicate.rooms.message.send');
+    expect(send?.payload.text).toBe('hello');
+  });
 });
