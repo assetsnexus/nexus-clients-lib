@@ -6,10 +6,11 @@
  * Anthropic) when Nexus is down or billing fails. Apps can keep using
  * `MISTRAL_API_KEY` / `OPENAI_API_KEY`; this module just wraps them.
  *
- * Two rails, one engine:
+ * Three rails, one engine:
  * - **Simple** — `ai.chat({...})` / `ai.embeddings({...})` (zero-change migration).
- * - **Preference lists** — `ai.chat({ profile: 'chat-normal' })` tries an ordered
- *   list of models, each resolved local → Nexus → env.
+ * - **Preference lists** — `profiles: { completion: { 'chat-normal': {...} } }`;
+ *   a call asks for a profile and the SDK tries each candidate in order.
+ * - **Fluent builder** — `ai.chat().profile('chat-normal').billTo(...).run()`.
  *
  * Local sidecar models can be registered per instance and are tried first.
  */
@@ -20,7 +21,7 @@ export interface ChatMessage {
   content: string;
 }
 
-export type Capability = 'chat' | 'embeddings' | 'tts' | 'stt';
+export type Capability = 'completion' | 'embeddings' | 'tts' | 'stt';
 
 /**
  * Who pays for a call.
@@ -34,6 +35,16 @@ export type BillTo =
   | { userId?: string; orgId?: string; assetId?: string }
   | { appInstallationId: string };
 
+/**
+ * How a compliance/country filter is applied.
+ *
+ * - `enforced` — a hard filter; if no route satisfies it, the call fails.
+ * - `preferred` — a soft filter; if no route satisfies it, the SDK/inference
+ *   falls back to the normal full route set (never bypassing org global
+ *   settings).
+ */
+export type Enforcement = 'preferred' | 'enforced';
+
 /** Country/compliance filters, forwarded to the Nexus route fence. */
 export interface ComplianceConfig {
   countries?: string[];
@@ -41,17 +52,20 @@ export interface ComplianceConfig {
   compliances?: string[];
   hosting?: ('public' | 'managed' | 'edge' | 'private')[];
   sla?: string;
+  enforcement?: Enforcement;
 }
 
 export interface ChatRequest {
   model?: string;
-  /** Named preference list (see `config.registerProfile`). */
+  /** Named preference list (see `profiles.completion`). */
   profile?: string;
   /** Inline ordered model preference list; wins over `profile`. */
-  models?: string[];
+  models?: Array<string | ModelCandidate>;
   messages: ChatMessage[];
   temperature?: number;
   maxTokens?: number;
+  /** Extra model parameters (reasoning, voice, …), passed through. */
+  parameters?: Record<string, unknown>;
   billTo?: BillTo;
   compliance?: ComplianceConfig;
   signal?: AbortSignal;
@@ -60,12 +74,21 @@ export interface ChatRequest {
 export interface EmbeddingsRequest {
   model?: string;
   profile?: string;
-  models?: string[];
+  models?: Array<string | ModelCandidate>;
   input: string | string[];
   dimensions?: number;
+  parameters?: Record<string, unknown>;
   billTo?: BillTo;
   compliance?: ComplianceConfig;
   signal?: AbortSignal;
+}
+
+/** One candidate in a preference list, with optional per-model overrides. */
+export interface ModelCandidate {
+  model: string;
+  parameters?: Record<string, unknown>;
+  compliance?: ComplianceConfig;
+  enforcement?: Enforcement;
 }
 
 /** A local (sidecar) model the SDK may call directly, before Nexus. */
@@ -85,14 +108,16 @@ export interface LocalModelRegistration {
 
 /** A named ordered model preference list for one use case. */
 export interface ProfileRegistration {
-  id: string;
-  capability: Capability;
   /** Ordered candidates; the first that succeeds wins. */
-  models: string[];
+  models: Array<string | ModelCandidate>;
   parameters?: Record<string, unknown>;
-  billTo?: BillTo;
   compliance?: ComplianceConfig;
+  billTo?: BillTo;
+  enforcement?: Enforcement;
 }
+
+/** Profiles keyed by model type, then by profile id. */
+export type ProfileMap = Partial<Record<Capability, Record<string, ProfileRegistration>>>;
 
 /** A simple alias: `profile: 'fast'` → `model: 'deepseek-4.1-flash'`. */
 export interface AliasRegistration {
@@ -101,6 +126,13 @@ export interface AliasRegistration {
 }
 
 export type ProviderName = 'nexus' | 'local' | 'mistral' | 'openai' | 'deepseek' | 'anthropic';
+
+export interface CircuitBreakerConfig {
+  /** Consecutive Nexus failures before the circuit opens. Default 3. */
+  failureThreshold?: number;
+  /** How long the circuit stays open. Default 30 s. */
+  cooldownMs?: number;
+}
 
 export interface NexusInferenceConfig {
   nexus?: { baseUrl?: string; apiKey?: string; filters?: string; enabled?: boolean };
@@ -129,12 +161,15 @@ export interface NexusInferenceConfig {
   fallbackWithBillTo?: 'network-only' | 'never' | 'all';
   /** Error codes that must never fall back (e.g. a tenant subscription error). */
   noFallbackCodes?: string[];
+  circuitBreaker?: CircuitBreakerConfig;
   /** Local sidecar models, tried before Nexus. */
   localModels?: LocalModelRegistration[];
-  /** Named ordered model preference lists. */
-  profiles?: ProfileRegistration[];
+  /** Named ordered model preference lists, keyed by model type. */
+  profiles?: ProfileMap;
   /** Simple aliases. */
   aliases?: AliasRegistration[];
+  /** Called for every request/response/error/fallback/usage event. */
+  onEvent?: (event: InferenceEvent) => void;
   fetchImpl?: typeof fetch;
   env?: Record<string, string | undefined>;
 }
@@ -143,7 +178,7 @@ export interface ResolveEndpointRequest {
   capability: Capability;
   model?: string;
   profile?: string;
-  models?: string[];
+  models?: Array<string | ModelCandidate>;
   billTo?: BillTo;
 }
 
@@ -154,6 +189,28 @@ export interface ResolvedEndpoint {
   headers: Record<string, string>;
   model: string;
 }
+
+export interface UsageInfo {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  costUsd?: number | null;
+}
+
+export type InferenceEvent =
+  | { type: 'request'; provider: ProviderName; model: string; capability: Capability; billTo?: BillTo }
+  | {
+      type: 'response';
+      provider: ProviderName;
+      model: string;
+      capability: Capability;
+      usage?: UsageInfo;
+      latencyMs: number;
+      billTo?: BillTo;
+    }
+  | { type: 'error'; provider: ProviderName; model: string; capability: Capability; error: InferenceError; billTo?: BillTo }
+  | { type: 'fallback'; from: ProviderName; to: ProviderName; reason: string; error: InferenceError }
+  | { type: 'usage'; provider: ProviderName; model: string; usage: UsageInfo; billTo?: BillTo };
 
 export class InferenceError extends Error {
   readonly provider: ProviderName;
@@ -175,19 +232,65 @@ export class InferenceError extends Error {
   }
 }
 
+export interface ChatBuilder {
+  model(id: string): this;
+  profile(id: string): this;
+  models(list: Array<string | ModelCandidate>): this;
+  messages(messages: ChatMessage[]): this;
+  system(text: string): this;
+  user(text: string): this;
+  temperature(value: number): this;
+  maxTokens(value: number): this;
+  parameters(params: Record<string, unknown>): this;
+  billTo(target: BillTo): this;
+  compliance(config: ComplianceConfig): this;
+  timeout(ms: number): this;
+  signal(signal: AbortSignal): this;
+  onError(handler: (error: InferenceError) => void): this;
+  onTimeout(handler: (error: InferenceError) => void): this;
+  onUsage(handler: (usage: UsageInfo) => void): this;
+  run(): Promise<unknown>;
+}
+
+export interface EmbeddingsBuilder {
+  model(id: string): this;
+  profile(id: string): this;
+  models(list: Array<string | ModelCandidate>): this;
+  input(value: string | string[]): this;
+  dimensions(value: number): this;
+  parameters(params: Record<string, unknown>): this;
+  billTo(target: BillTo): this;
+  compliance(config: ComplianceConfig): this;
+  timeout(ms: number): this;
+  signal(signal: AbortSignal): this;
+  onError(handler: (error: InferenceError) => void): this;
+  onTimeout(handler: (error: InferenceError) => void): this;
+  onUsage(handler: (usage: UsageInfo) => void): this;
+  run(): Promise<unknown>;
+}
+
 export interface InferenceClient {
   /** The provider that served the last call. */
   readonly lastProvider: ProviderName | null;
+  /** Circuit state for Nexus. */
+  readonly circuit: { state: 'closed' | 'open'; retryAt?: number };
   chat(req: ChatRequest): Promise<unknown>;
+  chat(): ChatBuilder;
   embeddings(req: EmbeddingsRequest): Promise<unknown>;
+  embeddings(): EmbeddingsBuilder;
   /** Resolve the URL + key a manual `fetch` should use. */
   resolveEndpoint(req: ResolveEndpointRequest): Promise<ResolvedEndpoint>;
+  on<K extends InferenceEvent['type']>(
+    type: K,
+    handler: (event: Extract<InferenceEvent, { type: K }>) => void,
+  ): () => void;
+  onEvent(handler: (event: InferenceEvent) => void): () => void;
   readonly config: {
     registerModel(model: LocalModelRegistration): void;
     unregisterModel(id: string): void;
     listModels(): LocalModelRegistration[];
-    registerProfile(profile: ProfileRegistration): void;
-    listProfiles(): ProfileRegistration[];
+    registerProfile(capability: Capability, id: string, profile: ProfileRegistration): void;
+    listProfiles(): ProfileMap;
     registerAlias(alias: AliasRegistration): void;
   };
 }
@@ -258,12 +361,6 @@ function localFor(
   );
 }
 
-/**
- * Provider order for one candidate model.
- *
- * Local sidecar (when the model is registered) → Nexus → env providers. A
- * `prefer: 'local'` client skips Nexus but keeps local + env.
- */
 function providerOrderFor(
   model: string,
   capability: Capability,
@@ -300,10 +397,7 @@ function shouldFallback(
   if (typeof on === 'function') return on(error);
   const network = error.status == null || error.status >= 500;
   const billing = error.status === 401 || error.status === 402 || error.status === 403;
-  // A model the provider does not serve is a preference-list miss, not a
-  // terminal failure: try the next candidate.
   const notFound = error.status === 404;
-  // A user's billing error on Nexus is terminal; the app must not silently pay.
   if (billToPresent && error.provider === 'nexus') {
     const mode = config.fallbackWithBillTo ?? 'network-only';
     if (mode === 'never') return false;
@@ -321,6 +415,19 @@ function errorCode(data: unknown): string | undefined {
   if (typeof d.code === 'string') return d.code;
   if (d.error && typeof d.error.code === 'string') return d.error.code;
   return undefined;
+}
+
+function usageOf(data: unknown): UsageInfo | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const u = (data as { usage?: Record<string, unknown> }).usage;
+  if (!u || typeof u !== 'object') return undefined;
+  const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
+  return {
+    promptTokens: num(u.prompt_tokens ?? u.promptTokens),
+    completionTokens: num(u.completion_tokens ?? u.completionTokens),
+    totalTokens: num(u.total_tokens ?? u.totalTokens),
+    costUsd: num(u.cost_usd ?? u.costUsd) ?? null,
+  };
 }
 
 async function postJson(
@@ -364,6 +471,20 @@ function trimBase(url: string): string {
   return url.replace(/\/+$/, '');
 }
 
+function complianceHeaders(compliance?: ComplianceConfig): Record<string, string> {
+  if (!compliance) return {};
+  const headers: Record<string, string> = {};
+  headers['x-anx-compliance'] = JSON.stringify({
+    ...(compliance.countries?.length ? { countries: compliance.countries } : {}),
+    ...(compliance.regionPacks?.length ? { regionPacks: compliance.regionPacks } : {}),
+    ...(compliance.compliances?.length ? { compliances: compliance.compliances } : {}),
+    ...(compliance.hosting?.length ? { hosting: compliance.hosting } : {}),
+    ...(compliance.sla ? { sla: compliance.sla } : {}),
+  });
+  headers['x-anx-compliance-mode'] = compliance.enforcement ?? 'preferred';
+  return headers;
+}
+
 function openAiCompatible(
   provider: ProviderName,
   baseUrl: string,
@@ -373,18 +494,20 @@ function openAiCompatible(
   const base = trimBase(baseUrl);
   const headers = { Authorization: `Bearer ${apiKey}`, ...extraHeaders };
   return {
-    chat: (req: ChatRequest, model: string, fetchImpl: typeof fetch) =>
+    chat: (req: ChatRequest, model: string, fetchImpl: typeof fetch, params?: Record<string, unknown>) =>
       postJson(fetchImpl, provider, `${base}/chat/completions`, headers, {
         model,
         messages: req.messages,
         ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
         ...(req.maxTokens !== undefined ? { max_tokens: req.maxTokens } : {}),
+        ...(params ?? {}),
       }, req.signal),
-    embeddings: (req: EmbeddingsRequest, model: string, fetchImpl: typeof fetch) =>
+    embeddings: (req: EmbeddingsRequest, model: string, fetchImpl: typeof fetch, params?: Record<string, unknown>) =>
       postJson(fetchImpl, provider, `${base}/embeddings`, headers, {
         model,
         input: req.input,
         ...(req.dimensions !== undefined ? { dimensions: req.dimensions } : {}),
+        ...(params ?? {}),
       }, req.signal),
   };
 }
@@ -417,6 +540,12 @@ function anthropicChat(
   );
 }
 
+interface Candidate {
+  model: string;
+  parameters?: Record<string, unknown>;
+  compliance?: ComplianceConfig;
+}
+
 export function createInference(input: NexusInferenceConfig = {}): InferenceClient {
   const config = resolveConfig(input);
   const resolvedFetch = config.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : undefined);
@@ -424,28 +553,73 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
   const fetchImpl: typeof fetch = resolvedFetch;
 
   const localModels: LocalModelRegistration[] = [...(config.localModels ?? [])];
-  const profiles = new Map<string, ProfileRegistration>(
-    (config.profiles ?? []).map((p) => [p.id, p]),
-  );
+  const profiles: ProfileMap = {};
+  for (const [capability, map] of Object.entries(config.profiles ?? {})) {
+    profiles[capability as Capability] = { ...(map as Record<string, ProfileRegistration>) };
+  }
   const aliases = new Map<string, AliasRegistration>(
     (config.aliases ?? []).map((a) => [a.id, a]),
   );
+  const listeners = new Map<string, Set<(event: InferenceEvent) => void>>();
   let lastProvider: ProviderName | null = null;
 
-  /** Ordered candidate models for a request (inline list > profile > alias > model). */
-  function candidateModels(req: {
-    model?: string;
-    profile?: string;
-    models?: string[];
-  }): string[] {
-    if (req.models?.length) return req.models;
-    if (req.profile) {
-      const profile = profiles.get(req.profile);
-      if (profile) return profile.models;
-      const alias = aliases.get(req.profile);
-      if (alias) return [alias.target];
+  // Circuit breaker for Nexus.
+  const breaker = {
+    failures: 0,
+    openUntil: 0,
+    threshold: config.circuitBreaker?.failureThreshold ?? 3,
+    cooldownMs: config.circuitBreaker?.cooldownMs ?? 30_000,
+  };
+
+  function emit(event: InferenceEvent): void {
+    config.onEvent?.(event);
+    const typed = listeners.get(event.type);
+    if (typed) for (const handler of typed) handler(event);
+    const all = listeners.get('*');
+    if (all) for (const handler of all) handler(event);
+  }
+
+  function nexusAvailable(): boolean {
+    if (!nexusConfigured(config)) return false;
+    if (breaker.openUntil && Date.now() < breaker.openUntil) return false;
+    return true;
+  }
+
+  function recordNexusFailure(): void {
+    breaker.failures += 1;
+    if (breaker.failures >= breaker.threshold) {
+      breaker.openUntil = Date.now() + breaker.cooldownMs;
+      breaker.failures = 0;
     }
-    return [req.model ?? ''];
+  }
+
+  function recordNexusSuccess(): void {
+    breaker.failures = 0;
+    breaker.openUntil = 0;
+  }
+
+  /** Ordered candidates for a request (inline list > profile > alias > model). */
+  function candidatesFor(
+    capability: Capability,
+    req: { model?: string; profile?: string; models?: Array<string | ModelCandidate> },
+  ): Candidate[] {
+    if (req.models?.length) return req.models.map(normalizeCandidate);
+    if (req.profile) {
+      const profile = profiles[capability]?.[req.profile];
+      if (profile) {
+        return profile.models.map((entry) => {
+          const candidate = normalizeCandidate(entry);
+          return {
+            model: candidate.model,
+            parameters: { ...(profile.parameters ?? {}), ...(candidate.parameters ?? {}) },
+            compliance: candidate.compliance ?? profile.compliance,
+          };
+        });
+      }
+      const alias = aliases.get(req.profile);
+      if (alias) return [{ model: alias.target }];
+    }
+    return [{ model: req.model ?? '' }];
   }
 
   function endpointFor(
@@ -510,45 +684,67 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
     capability: Capability,
     req: ChatRequest | EmbeddingsRequest,
     model: string,
+    params?: Record<string, unknown>,
   ): Promise<unknown> {
     const ep = endpointFor(name, model, capability);
     if (!ep) throw new InferenceError(`Provider ${name} is not configured`, { provider: name });
     if (name === 'anthropic') {
-      if (capability !== 'chat') {
+      if (capability !== 'completion') {
         throw new InferenceError('Anthropic does not serve this capability', { provider: name });
       }
       return anthropicChat(ep.baseUrl, ep.apiKey, req as ChatRequest, ep.model, fetchImpl);
     }
-    const adapter = openAiCompatible(name, ep.baseUrl, ep.apiKey, ep.headers);
+    // Only Nexus understands the compliance headers; env providers ignore them.
+    const headers = name === 'nexus' ? { ...ep.headers, ...complianceHeaders(req.compliance) } : ep.headers;
+    const adapter = openAiCompatible(name, ep.baseUrl, ep.apiKey, headers);
     if (capability === 'embeddings') {
-      return adapter.embeddings(req as EmbeddingsRequest, ep.model, fetchImpl);
+      return adapter.embeddings(req as EmbeddingsRequest, ep.model, fetchImpl, params);
     }
-    return adapter.chat(req as ChatRequest, ep.model, fetchImpl);
+    return adapter.chat(req as ChatRequest, ep.model, fetchImpl, params);
   }
 
   async function run<T>(
     capability: Capability,
     req: ChatRequest | EmbeddingsRequest,
-    models: string[],
+    candidates: Candidate[],
   ): Promise<T> {
     const billToPresent = !!req.billTo;
     let lastError: InferenceError | null = null;
     let attempted = false;
-    for (const model of models) {
-      const order = providerOrderFor(model, capability, config, localModels);
+    for (const candidate of candidates) {
+      const order = providerOrderFor(candidate.model, capability, config, localModels);
       for (const name of order) {
+        if (name === 'nexus' && !nexusAvailable()) continue;
         attempted = true;
+        const started = Date.now();
+        emit({ type: 'request', provider: name, model: candidate.model, capability, ...(req.billTo ? { billTo: req.billTo } : {}) });
         try {
-          const result = await callProvider(name, capability, req, model);
+          const result = await callProvider(name, capability, req, candidate.model, candidate.parameters);
+          if (name === 'nexus') recordNexusSuccess();
           lastProvider = name;
+          const usage = usageOf(result);
+          emit({
+            type: 'response',
+            provider: name,
+            model: candidate.model,
+            capability,
+            latencyMs: Date.now() - started,
+            ...(usage ? { usage } : {}),
+            ...(req.billTo ? { billTo: req.billTo } : {}),
+          });
+          if (usage) emit({ type: 'usage', provider: name, model: candidate.model, usage, ...(req.billTo ? { billTo: req.billTo } : {}) });
           return result as T;
         } catch (err) {
           const error =
             err instanceof InferenceError
               ? err
               : new InferenceError(String(err), { provider: name, cause: err });
+          if (name === 'nexus' && (error.status == null || error.status >= 500)) recordNexusFailure();
           lastError = error;
+          emit({ type: 'error', provider: name, model: candidate.model, capability, error, ...(req.billTo ? { billTo: req.billTo } : {}) });
           if (!shouldFallback(error, config, billToPresent)) throw error;
+          const next = order[order.indexOf(name) + 1];
+          if (next) emit({ type: 'fallback', from: name, to: next, reason: error.code ?? String(error.status ?? 'network'), error });
         }
       }
     }
@@ -560,21 +756,146 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
     throw lastError ?? new Error('@nexus/inference-core: no provider could serve the request');
   }
 
-  return {
+  function normalizeCandidate(entry: string | ModelCandidate): Candidate {
+    if (typeof entry === 'string') return { model: entry };
+    return {
+      model: entry.model,
+      ...(entry.parameters ? { parameters: entry.parameters } : {}),
+      ...(entry.compliance
+        ? { compliance: { ...entry.compliance, ...(entry.enforcement ? { enforcement: entry.enforcement } : {}) } }
+        : entry.enforcement
+          ? { compliance: { enforcement: entry.enforcement } }
+          : {}),
+    };
+  }
+
+  function withTimeout<T>(
+    promise: Promise<T>,
+    ms: number | undefined,
+    onTimeout: ((error: InferenceError) => void) | undefined,
+  ): Promise<T> {
+    if (!ms) return promise;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new InferenceError(`Timed out after ${ms}ms`, { provider: 'nexus', code: 'TIMEOUT' });
+        onTimeout?.(error);
+        reject(error);
+      }, ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+  }
+
+  function chatBuilder(): ChatBuilder {
+    const state: ChatRequest = { messages: [] };
+    let timeoutMs: number | undefined;
+    let onTimeout: ((error: InferenceError) => void) | undefined;
+    let onUsage: ((usage: UsageInfo) => void) | undefined;
+    const builder: ChatBuilder = {
+      model(id) { state.model = id; return builder; },
+      profile(id) { state.profile = id; return builder; },
+      models(list) { state.models = list; return builder; },
+      messages(messages) { state.messages = messages; return builder; },
+      system(text) { state.messages.push({ role: 'system', content: text }); return builder; },
+      user(text) { state.messages.push({ role: 'user', content: text }); return builder; },
+      temperature(value) { state.temperature = value; return builder; },
+      maxTokens(value) { state.maxTokens = value; return builder; },
+      parameters(params) { state.parameters = { ...(state.parameters ?? {}), ...params }; return builder; },
+      billTo(target) { state.billTo = target; return builder; },
+      compliance(cfg) { state.compliance = cfg; return builder; },
+      timeout(ms) { timeoutMs = ms; return builder; },
+      signal(signal) { state.signal = signal; return builder; },
+      onError() { return builder; },
+      onTimeout(handler) { onTimeout = handler; return builder; },
+      onUsage(handler) { onUsage = handler; return builder; },
+      run() {
+        const candidates = candidatesFor('completion', state);
+        const merged = { ...state, ...(state.parameters ? { parameters: state.parameters } : {}) };
+        const promise = run('completion', merged, candidates);
+        const usageHandler = onUsage;
+        if (usageHandler) {
+          const set = listeners.get('usage') ?? new Set();
+          const handler = (event: InferenceEvent) => {
+            if (event.type === 'usage') usageHandler(event.usage);
+          };
+          set.add(handler);
+          listeners.set('usage', set);
+          promise.finally(() => set.delete(handler));
+        }
+        return withTimeout(promise, timeoutMs, onTimeout);
+      },
+    };
+    return builder;
+  }
+
+  function embeddingsBuilder(): EmbeddingsBuilder {
+    const state: EmbeddingsRequest = { input: [] };
+    let timeoutMs: number | undefined;
+    let onTimeout: ((error: InferenceError) => void) | undefined;
+    let onUsage: ((usage: UsageInfo) => void) | undefined;
+    const builder: EmbeddingsBuilder = {
+      model(id) { state.model = id; return builder; },
+      profile(id) { state.profile = id; return builder; },
+      models(list) { state.models = list; return builder; },
+      input(value) { state.input = value; return builder; },
+      dimensions(value) { state.dimensions = value; return builder; },
+      parameters(params) { state.parameters = { ...(state.parameters ?? {}), ...params }; return builder; },
+      billTo(target) { state.billTo = target; return builder; },
+      compliance(cfg) { state.compliance = cfg; return builder; },
+      timeout(ms) { timeoutMs = ms; return builder; },
+      signal(signal) { state.signal = signal; return builder; },
+      onError() { return builder; },
+      onTimeout(handler) { onTimeout = handler; return builder; },
+      onUsage(handler) { onUsage = handler; return builder; },
+      run() {
+        const candidates = candidatesFor('embeddings', state);
+        const promise = run('embeddings', state, candidates);
+        const usageHandler = onUsage;
+        if (usageHandler) {
+          const set = listeners.get('usage') ?? new Set();
+          const handler = (event: InferenceEvent) => {
+            if (event.type === 'usage') usageHandler(event.usage);
+          };
+          set.add(handler);
+          listeners.set('usage', set);
+          promise.finally(() => set.delete(handler));
+        }
+        return withTimeout(promise, timeoutMs, onTimeout);
+      },
+    };
+    return builder;
+  }
+
+  function chat(req: ChatRequest): Promise<unknown>;
+  function chat(): ChatBuilder;
+  function chat(req?: ChatRequest): Promise<unknown> | ChatBuilder {
+    if (!req) return chatBuilder();
+    return run('completion', req, candidatesFor('completion', req));
+  }
+
+  function embeddings(req: EmbeddingsRequest): Promise<unknown>;
+  function embeddings(): EmbeddingsBuilder;
+  function embeddings(req?: EmbeddingsRequest): Promise<unknown> | EmbeddingsBuilder {
+    if (!req) return embeddingsBuilder();
+    return run('embeddings', req, candidatesFor('embeddings', req));
+  }
+
+  const client: InferenceClient = {
     get lastProvider() {
       return lastProvider;
     },
-    chat(req: ChatRequest): Promise<unknown> {
-      return run('chat', req, candidateModels(req));
+    get circuit() {
+      return breaker.openUntil && Date.now() < breaker.openUntil
+        ? { state: 'open' as const, retryAt: breaker.openUntil }
+        : { state: 'closed' as const };
     },
-    embeddings(req: EmbeddingsRequest): Promise<unknown> {
-      return run('embeddings', req, candidateModels(req));
-    },
+    chat,
+    embeddings,
     async resolveEndpoint(req: ResolveEndpointRequest): Promise<ResolvedEndpoint> {
-      const models = candidateModels(req);
-      const model = models[0] ?? '';
-      // With `billTo`, prefer Nexus (the user's proxy key); otherwise the normal
-      // order (local → Nexus → env).
+      const candidates = candidatesFor(req.capability, req);
+      const model = candidates[0]?.model ?? '';
       const order = req.billTo && nexusConfigured(config)
         ? (['nexus', ...providerOrderFor(model, req.capability, config, localModels)] as ProviderName[])
         : providerOrderFor(model, req.capability, config, localModels);
@@ -585,6 +906,22 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
       const headers = { ...ep.headers };
       if (req.billTo) headers['x-anx-bill-to'] = JSON.stringify(req.billTo);
       return { provider: name, baseUrl: ep.baseUrl, apiKey: ep.apiKey, headers, model: ep.model };
+    },
+    on(type, handler) {
+      const set = listeners.get(type) ?? new Set();
+      set.add(handler as (event: InferenceEvent) => void);
+      listeners.set(type, set);
+      return () => {
+        set.delete(handler as (event: InferenceEvent) => void);
+      };
+    },
+    onEvent(handler) {
+      const set = listeners.get('*') ?? new Set();
+      set.add(handler);
+      listeners.set('*', set);
+      return () => {
+        set.delete(handler);
+      };
     },
     config: {
       registerModel(model: LocalModelRegistration): void {
@@ -599,17 +936,19 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
       listModels(): LocalModelRegistration[] {
         return [...localModels];
       },
-      registerProfile(profile: ProfileRegistration): void {
-        profiles.set(profile.id, profile);
+      registerProfile(capability: Capability, id: string, profile: ProfileRegistration): void {
+        profiles[capability] = { ...(profiles[capability] ?? {}), [id]: profile };
       },
-      listProfiles(): ProfileRegistration[] {
-        return [...profiles.values()];
+      listProfiles(): ProfileMap {
+        return profiles;
       },
       registerAlias(alias: AliasRegistration): void {
         aliases.set(alias.id, alias);
       },
     },
   };
+
+  return client;
 }
 
 /** Backwards-compatible alias for {@link createInference}. */

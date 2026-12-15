@@ -105,7 +105,7 @@ describe('preference lists, aliases, local models, billTo', () => {
     const ai = createInference({
       // Nexus only, so each candidate is tried once (no env provider to repeat it).
       env: { NEXUS_AI_API_URL: nexusEnv.NEXUS_AI_API_URL, NEXUS_AI_API_KEY: nexusEnv.NEXUS_AI_API_KEY },
-      profiles: [{ id: 'chat-normal', capability: 'chat', models: ['gpt-5', 'sonnet'] }],
+      profiles: { completion: { 'chat-normal': { models: ['gpt-5', 'sonnet'] } } },
       fetchImpl: fetchImpl as never,
     });
     await expect(
@@ -211,7 +211,93 @@ describe('preference lists, aliases, local models, billTo', () => {
 
   it('registers a profile at runtime', () => {
     const ai = createInference({ env: nexusEnv, fetchImpl: vi.fn() as never });
-    ai.config.registerProfile({ id: 'p', capability: 'chat', models: ['m1'] });
-    expect(ai.config.listProfiles().map((p) => p.id)).toContain('p');
+    ai.config.registerProfile('completion', 'p', { models: ['m1'] });
+    expect(Object.keys(ai.config.listProfiles().completion ?? {})).toContain('p');
+  });
+});
+
+describe('fluent builder, events, circuit breaker, compliance', () => {
+  const nexusEnv = { NEXUS_AI_API_URL: 'https://nexus.example/api/v1', NEXUS_AI_API_KEY: 'anx-pk_test' };
+
+  it('builds a chat request fluently', async () => {
+    const seen: any[] = [];
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      seen.push(JSON.parse(String(init?.body)));
+      return jsonResponse(200, { ok: true });
+    });
+    const ai = createInference({ env: nexusEnv, fetchImpl: fetchImpl as never });
+    await ai.chat().model('m1').user('hi').temperature(0.1).run();
+    expect(seen[0]).toMatchObject({
+      model: 'm1',
+      messages: [{ role: 'user', content: 'hi' }],
+      temperature: 0.1,
+    });
+  });
+
+  it('emits request, response and usage events', async () => {
+    const events: string[] = [];
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(200, { usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } }),
+    );
+    const ai = createInference({
+      env: nexusEnv,
+      fetchImpl: fetchImpl as never,
+      onEvent: (e) => events.push(e.type),
+    });
+    await ai.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(events).toContain('request');
+    expect(events).toContain('response');
+    expect(events).toContain('usage');
+  });
+
+  it('opens the circuit after repeated Nexus failures', async () => {
+    let nexusCalls = 0;
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes('nexus.example')) {
+        nexusCalls += 1;
+        throw new Error('ECONNREFUSED');
+      }
+      return jsonResponse(200, { ok: 'mistral' });
+    });
+    const ai = createInference({
+      env: { ...nexusEnv, MISTRAL_API_KEY: 'm' },
+      circuitBreaker: { failureThreshold: 2, cooldownMs: 60_000 },
+      fetchImpl: fetchImpl as never,
+    });
+    await ai.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    await ai.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    const before = nexusCalls;
+    await ai.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(nexusCalls).toBe(before);
+    expect(ai.circuit.state).toBe('open');
+  });
+
+  it('sends compliance headers to Nexus', async () => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      jsonResponse(200, { ok: true }),
+    );
+    const ai = createInference({ env: nexusEnv, fetchImpl: fetchImpl as never });
+    await ai.chat({
+      messages: [{ role: 'user', content: 'hi' }],
+      compliance: { countries: ['DE'], enforcement: 'enforced' },
+    });
+    const headers = (fetchImpl.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    expect(headers['x-anx-compliance-mode']).toBe('enforced');
+    expect(headers['x-anx-compliance']).toContain('DE');
+  });
+
+  it('resolves a completion profile from the keyed map', async () => {
+    const seen: string[] = [];
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      seen.push(JSON.parse(String(init?.body)).model);
+      return jsonResponse(200, { ok: true });
+    });
+    const ai = createInference({
+      env: nexusEnv,
+      profiles: { completion: { 'chat-normal': { models: ['m1'] } } },
+      fetchImpl: fetchImpl as never,
+    });
+    await ai.chat({ profile: 'chat-normal', messages: [{ role: 'user', content: 'hi' }] });
+    expect(seen).toEqual(['m1']);
   });
 });

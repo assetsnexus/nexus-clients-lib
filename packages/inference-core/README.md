@@ -6,8 +6,9 @@ A thin, provider-generic AI client. One call site for chat + embeddings.
 - Falls back to a local provider key (`MISTRAL_API_KEY`, `OPENAI_API_KEY`,
   `DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`) when Nexus is down or billing fails.
 - Apps can keep using `MISTRAL_API_KEY` / `OPENAI_API_KEY`; this module wraps them.
-- **Preference lists** pick the first available model per use case.
+- **Preference lists** pick the first available model per model type.
 - **Local sidecar models** are tried before Nexus.
+- **Fluent builder** for `billTo`, `compliance`, timeouts and events.
 
 ```ts
 import { createInference } from '@nexus/inference-core';
@@ -36,13 +37,19 @@ MISTRAL_API_KEY=sk-...        # used only when Nexus is down
 
 ## Preference lists (profiles)
 
+Keyed by model type, then by name. Each profile is an ordered model list.
+
 ```ts
 const ai = createInference({
-  profiles: [
-    { id: 'chat-normal', capability: 'chat', models: ['gpt-5', 'sonnet', 'deepseek-4.1-flash'] },
-    { id: 'chat-heavy', capability: 'chat', models: ['fable', 'opus', 'gpt-6-astra'] },
-    { id: 'knowledge-indexing', capability: 'embeddings', models: ['local-qwen3-embedding', 'mistral-embed'] },
-  ],
+  profiles: {
+    completion: {
+      'chat-normal': { models: ['gpt-5', 'sonnet', 'deepseek-4.1-flash'] },
+      'chat-heavy':  { models: ['fable', 'opus', 'gpt-6-astra'] },
+    },
+    embeddings: {
+      'knowledge-indexing': { models: ['local-qwen3-embedding', 'mistral-embed'] },
+    },
+  },
   aliases: [{ id: 'fast', target: 'deepseek-4.1-flash' }],
 });
 
@@ -50,8 +57,39 @@ await ai.chat({ profile: 'chat-normal', messages: [...] });
 await ai.embeddings({ profile: 'knowledge-indexing', input: [...] });
 ```
 
+A profile or candidate can carry `parameters`, `compliance` and `enforcement`:
+
+```ts
+profiles: {
+  completion: {
+    'chat-heavy': {
+      models: [
+        { model: 'fable', parameters: { reasoning: 'high' } },
+        { model: 'opus', compliance: { regionPacks: ['EU'], enforcement: 'preferred' } },
+      ],
+    },
+  },
+}
+```
+
 Each candidate is resolved local → Nexus → env; a 404 (model not served) moves to
 the next candidate. An inline `models: [...]` wins over `profile`.
+
+## Fluent builder
+
+```ts
+await ai
+  .chat()
+  .profile('chat-normal')
+  .user('Summarise this')
+  .parameters({ temperature: 0.2 })
+  .billTo({ subscriptionId: 'sub_123' })
+  .compliance({ regionPacks: ['EU'], enforcement: 'preferred' })
+  .timeout(15_000)
+  .onTimeout((err) => log.warn(err))
+  .onUsage((u) => meter.record(u))
+  .run();
+```
 
 ## Local sidecar models
 
@@ -66,6 +104,19 @@ ai.config.registerModel({
 });
 ```
 
+## Compliance filters
+
+```ts
+await ai.chat({
+  messages: [...],
+  compliance: { countries: ['DE'], regionPacks: ['EU'], compliances: ['bsi_c5'], enforcement: 'preferred' },
+});
+```
+
+`enforced` fails when no route satisfies the filter; `preferred` falls back to the
+normal full route set (the key's own fence and org settings still apply). An empty
+`hostedCountries` on a provider means **Global/any**.
+
 ## Billing per call (`billTo`)
 
 ```ts
@@ -79,8 +130,12 @@ await ai.chat({ messages: [...], billTo: { subscriptionId: 'sub_123' } });
 | present | network / 5xx | fall back by default (`network-only`) |
 | present | billing | **terminal** — the app must not silently pay for the user |
 
-`fallbackWithBillTo: 'never'` disables the degraded-mode fallback;
-`noFallbackCodes` forces a code terminal.
+## Events
+
+```ts
+ai.on('usage', (e) => meter.record(e));
+ai.onEvent((e) => { /* request | response | error | fallback | usage */ });
+```
 
 ## Manual calls (`resolveEndpoint`)
 
@@ -93,8 +148,6 @@ const ep = await ai.resolveEndpoint({
 // { provider, baseUrl, apiKey, headers, model }
 ```
 
-With `billTo` it resolves to the Nexus proxy key; without it, to the env provider.
-
 ## Config (all optional)
 
 ```ts
@@ -105,16 +158,17 @@ createInference({
   fallbackOn: 'network' | 'billing' | 'all' | (err) => boolean,
   fallbackWithBillTo: 'network-only' | 'never' | 'all',
   noFallbackCodes: ['SUBSCRIPTION_REQUIRED'],
+  circuitBreaker: { failureThreshold: 3, cooldownMs: 30_000 },
   models: { nexus: 'mistral-small-latest', mistral: 'mistral-small-latest' },
   embeddingModels: { nexus: 'mistral-embed', mistral: 'mistral-embed' },
   localModels: [...],
-  profiles: [...],
+  profiles: { completion: {...}, embeddings: {...} },
   aliases: [...],
+  onEvent: (e) => {},
   fetchImpl, env,
 });
 ```
 
 `NEXUS_AI_API_ENABLED=false` (or `NEXUS_AI_FORCE_DOWN=true`) disables Nexus
-(simulates down). `fallbackOn` defaults to `all` (network, 5xx, 401/402/403,
-404). A tenant subscription error (the user did not pay) is **not** the app's own
-usage; put its code in `noFallbackCodes` so the app does not silently cover it.
+(simulates down). After `failureThreshold` consecutive Nexus failures the circuit
+opens for `cooldownMs`, so a down Nexus does not cost a timeout on every request.
