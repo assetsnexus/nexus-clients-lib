@@ -14,10 +14,10 @@
     "publish:gitlab": "bash scripts/publish-gitlab.sh"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=24"
   },
   "devDependencies": {
-    "@types/node": "^22.9.0",
+    "@types/node": "^25.0.0",
     "tsup": "^8.3.5",
     "typescript": "^5.6.3",
     "vitest": "^2.1.4"
