@@ -131,6 +131,76 @@ export interface AliasRegistration {
 
 export type ProviderName = 'nexus' | 'local' | 'mistral' | 'openai' | 'deepseek' | 'anthropic';
 
+/**
+ * Minimal command sender (a `NexusClient` from `@nexus/commands-client` is
+ * structurally compatible). Web search and fetch are ANX commands, not
+ * OpenAI-compatible endpoints, so they need this.
+ */
+export interface CommandSender {
+  send<T = unknown>(
+    command: string,
+    payload: Record<string, unknown>,
+    options?: unknown,
+  ): Promise<
+    | { ok: true; kind?: string; data?: T }
+    | { ok: false; error?: { code?: string; message?: string } }
+  >;
+}
+
+export interface WebSearchRequest {
+  query: string;
+  provider?: string;
+  numResults?: number;
+  intensity?: 'low' | 'medium' | 'high';
+  recency?: 'any' | 'day' | 'week' | 'month';
+  domains?: { include?: string[]; exclude?: string[] };
+  billTo?: BillTo;
+}
+
+export interface WebSearchHit {
+  title: string;
+  link: string;
+  snippet: string;
+  provider?: string;
+}
+
+export interface WebSearchResult {
+  results: WebSearchHit[];
+  providersUsed: string[];
+  provider?: string;
+  searchSessionId?: string;
+}
+
+export interface WebFetchRequest {
+  url: string;
+  searchSessionId?: string;
+  billTo?: BillTo;
+}
+
+export interface WebFetchResult {
+  url: string;
+  finalUrl?: string;
+  httpStatus?: number;
+  title?: string;
+  markdown?: string;
+  truncated?: boolean;
+  blockedReason?: string;
+}
+
+export interface ResearchRequest {
+  query: string;
+  model?: string;
+  profile?: string;
+  numResults?: number;
+  billTo?: BillTo;
+  compliance?: ComplianceConfig;
+}
+
+export interface ResearchResult {
+  search: WebSearchResult;
+  answer: unknown;
+}
+
 export interface CircuitBreakerConfig {
   /** Consecutive Nexus failures before the circuit opens. Default 3. */
   failureThreshold?: number;
@@ -185,6 +255,8 @@ export interface NexusInferenceConfig {
   aliases?: AliasRegistration[];
   /** Called for every request/response/error/fallback/usage event. */
   onEvent?: (event: InferenceEvent) => void;
+  /** Command sender for web search/fetch (a `NexusClient` is compatible). */
+  client?: CommandSender;
   fetchImpl?: typeof fetch;
   env?: Record<string, string | undefined>;
 }
@@ -312,6 +384,12 @@ export interface InferenceClient {
   embeddings(): EmbeddingsBuilder;
   /** Resolve the URL + key a manual `fetch` should use. */
   resolveEndpoint(req: ResolveEndpointRequest): Promise<ResolvedEndpoint>;
+  /** Search the public web (Nexus `anx.ai-agents.web-search`). */
+  webSearch(req: WebSearchRequest): Promise<WebSearchResult>;
+  /** Fetch a page as markdown (Nexus `anx.ai-agents.web-search.fetch`). */
+  webFetch(req: WebFetchRequest): Promise<WebFetchResult>;
+  /** Search then answer with a chat completion over the results. */
+  research(req: ResearchRequest): Promise<ResearchResult>;
   on<K extends InferenceEvent['type']>(
     type: K,
     handler: (event: Extract<InferenceEvent, { type: K }>) => void,
@@ -578,6 +656,21 @@ interface Candidate {
   model: string;
   parameters?: Record<string, unknown>;
   compliance?: ComplianceConfig;
+}
+
+function billToToFunding(billTo: BillTo): Record<string, unknown> {
+  if ('subscriptionId' in billTo) return { subscriptionIds: [billTo.subscriptionId] };
+  if ('subscriptionIds' in billTo) return { subscriptionIds: billTo.subscriptionIds };
+  if ('userId' in billTo || 'orgId' in billTo || 'assetId' in billTo) {
+    return {
+      subject: {
+        ...(billTo.userId ? { userId: billTo.userId } : {}),
+        ...(billTo.orgId ? { orgId: billTo.orgId } : {}),
+        ...(billTo.assetId ? { assetId: billTo.assetId } : {}),
+      },
+    };
+  }
+  return {};
 }
 
 export function createInference(input: NexusInferenceConfig = {}): InferenceClient {
@@ -937,6 +1030,66 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
     return run('embeddings', req, candidatesFor('embeddings', req));
   }
 
+  async function webSearchImpl(req: WebSearchRequest): Promise<WebSearchResult> {
+    const sender = config.client;
+    if (!sender) throw new Error('@nexus/inference-core: webSearch requires a command client');
+    const res = await sender.send<WebSearchResult>('anx.ai-agents.web-search', {
+      query: req.query,
+      ...(req.provider ? { provider: req.provider } : {}),
+      ...(req.numResults !== undefined ? { numResults: req.numResults } : {}),
+      ...(req.intensity ? { intensity: req.intensity } : {}),
+      ...(req.recency ? { recency: req.recency } : {}),
+      ...(req.domains ? { domains: req.domains } : {}),
+      ...(req.billTo ? { funding: billToToFunding(req.billTo) } : {}),
+    });
+    if (!res.ok) {
+      throw new InferenceError(res.error?.message ?? 'web search failed', {
+        provider: 'nexus',
+        ...(res.error?.code ? { code: res.error.code } : {}),
+      });
+    }
+    return (res.data ?? { results: [], providersUsed: [] }) as WebSearchResult;
+  }
+
+  async function webFetchImpl(req: WebFetchRequest): Promise<WebFetchResult> {
+    const sender = config.client;
+    if (!sender) throw new Error('@nexus/inference-core: webFetch requires a command client');
+    const res = await sender.send<WebFetchResult>('anx.ai-agents.web-search.fetch', {
+      url: req.url,
+      ...(req.searchSessionId ? { searchSessionId: req.searchSessionId } : {}),
+      ...(req.billTo ? { funding: billToToFunding(req.billTo) } : {}),
+    });
+    if (!res.ok) {
+      throw new InferenceError(res.error?.message ?? 'web fetch failed', {
+        provider: 'nexus',
+        ...(res.error?.code ? { code: res.error.code } : {}),
+      });
+    }
+    return (res.data ?? { url: req.url }) as WebFetchResult;
+  }
+
+  async function researchImpl(req: ResearchRequest): Promise<ResearchResult> {
+    const search = await webSearchImpl(req);
+    const context = search.results
+      .map((r) => `- ${r.title}: ${r.snippet} (${r.link})`)
+      .join('\n');
+    const answer = await run(
+      'completion',
+      {
+        ...(req.model ? { model: req.model } : {}),
+        ...(req.profile ? { profile: req.profile } : {}),
+        messages: [
+          { role: 'system', content: 'Answer using the web results below. Cite the links.' },
+          { role: 'user', content: `Question: ${req.query}\n\nWeb results:\n${context}` },
+        ],
+        ...(req.billTo ? { billTo: req.billTo } : {}),
+        ...(req.compliance ? { compliance: req.compliance } : {}),
+      },
+      candidatesFor('completion', { model: req.model, profile: req.profile }),
+    );
+    return { search, answer };
+  }
+
   const client: InferenceClient = {
     get lastProvider() {
       return lastProvider;
@@ -962,6 +1115,9 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
       if (req.billTo) headers['x-anx-bill-to'] = JSON.stringify(req.billTo);
       return { provider: name, baseUrl: ep.baseUrl, apiKey: ep.apiKey, headers, model: ep.model };
     },
+    webSearch: webSearchImpl,
+    webFetch: webFetchImpl,
+    research: researchImpl,
     on(type, handler) {
       const set = listeners.get(type) ?? new Set();
       set.add(handler as (event: InferenceEvent) => void);

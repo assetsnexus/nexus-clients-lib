@@ -162,6 +162,20 @@ const ep = await ai.resolveEndpoint({
 // { provider, baseUrl, apiKey, headers, model }
 ```
 
+## Web search, fetch, research
+
+Web search is an ANX command, so it needs a command client (a `NexusClient`):
+
+```ts
+const ai = createInference({ client: nexusClient });
+const search = await ai.webSearch({ query: 'nexus', billTo: { subscriptionId: 'sub_123' } });
+const page = await ai.webFetch({ url: search.results[0].link });
+const research = await ai.research({ query: 'What is Nexus?', profile: 'chat-normal' });
+```
+
+`billTo` bills the search on the same rail as model calls. Without a command
+client, `webSearch`/`webFetch` throw.
+
 ## Config (all optional)
 
 ```ts

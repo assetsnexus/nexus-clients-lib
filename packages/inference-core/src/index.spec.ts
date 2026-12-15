@@ -361,3 +361,45 @@ describe('billTo billing-failure policy', () => {
     expect(seen[0].billTo).toEqual({ subscriptionId: 'sub_1' });
   });
 });
+
+describe('web search, fetch, research', () => {
+  const nexusEnv = { NEXUS_AI_API_URL: 'https://nexus.example/api/v1', NEXUS_AI_API_KEY: 'anx-pk_test' };
+
+  it('sends a web search command with the billTo funding', async () => {
+    const send = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { results: [{ title: 't', link: 'l', snippet: 's' }], providersUsed: ['brave'] },
+    });
+    const ai = createInference({ env: nexusEnv, client: { send } as never, fetchImpl: vi.fn() as never });
+    const res = await ai.webSearch({ query: 'nexus', billTo: { subscriptionId: 'sub_1' } });
+    expect(res.providersUsed).toEqual(['brave']);
+    expect(send).toHaveBeenCalledWith(
+      'anx.ai-agents.web-search',
+      expect.objectContaining({ query: 'nexus', funding: { subscriptionIds: ['sub_1'] } }),
+    );
+  });
+
+  it('throws when no command client is configured', async () => {
+    const ai = createInference({ env: nexusEnv, fetchImpl: vi.fn() as never });
+    await expect(ai.webSearch({ query: 'x' })).rejects.toThrow(/requires a command client/);
+  });
+
+  it('fetches a page', async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true, data: { url: 'https://x', markdown: '# hi' } });
+    const ai = createInference({ env: nexusEnv, client: { send } as never, fetchImpl: vi.fn() as never });
+    const res = await ai.webFetch({ url: 'https://x' });
+    expect(res.markdown).toBe('# hi');
+  });
+
+  it('research searches then answers', async () => {
+    const send = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { results: [{ title: 't', link: 'l', snippet: 's' }], providersUsed: ['brave'] },
+    });
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { ok: 'answer' }));
+    const ai = createInference({ env: nexusEnv, client: { send } as never, fetchImpl: fetchImpl as never });
+    const res = await ai.research({ query: 'q' });
+    expect(res.search.providersUsed).toEqual(['brave']);
+    expect(res.answer).toEqual({ ok: 'answer' });
+  });
+});
