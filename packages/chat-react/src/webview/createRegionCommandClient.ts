@@ -17,6 +17,21 @@ export type RegionCommandClientOptions = {
    * with the session token and returns a playable `data:`/`blob:` URL.
    */
   fetchAudio?: (url: string) => Promise<string | null>;
+  /**
+   * Optional command-payload crypto adapter (off by default). When enabled it
+   * seals the payload and unseals the response; the transport just carries the
+   * `crypto` block. A ready adapter is exported by `@nexus/commands-client`.
+   */
+  crypto?: RegionCommandCryptoAdapter;
+};
+
+export type RegionCommandCryptoAdapter = {
+  enabled: boolean;
+  seal(
+    command: string,
+    payload: Record<string, unknown>,
+  ): Promise<{ crypto: unknown; payload: Record<string, unknown> } | null>;
+  unseal(response: unknown): Promise<unknown>;
 };
 
 /**
@@ -36,10 +51,20 @@ export function createRegionCommandClient(
         typeof crypto !== 'undefined' && 'randomUUID' in crypto
           ? crypto.randomUUID()
           : `req_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      let outboundPayload = payload || {};
+      let cryptoBlock: unknown = null;
+      if (opts.crypto?.enabled) {
+        const sealed = await opts.crypto.seal(command, outboundPayload);
+        if (sealed?.crypto) {
+          outboundPayload = sealed.payload ?? {};
+          cryptoBlock = sealed.crypto;
+        }
+      }
       const body = {
         command,
         requestId,
-        payload: payload || {},
+        payload: outboundPayload,
+        ...(cryptoBlock ? { crypto: cryptoBlock } : {}),
         identity: {
           userId: identity.userId || undefined,
           orgId: identity.orgId || undefined,
@@ -54,7 +79,14 @@ export function createRegionCommandClient(
         ? await postCommandViaNative(body)
         : await postCommandViaFetch(fetchFn, apiBaseUrl, identity.token, body);
       const responseCode = Number(json.responseCode ?? json.status ?? 0);
-      const data = json.responseObject ?? json.data ?? json;
+      let data = json.responseObject ?? json.data ?? json;
+      if (cryptoBlock && json.crypto && opts.crypto?.unseal) {
+        try {
+          data = (await opts.crypto.unseal(json)) as typeof data;
+        } catch {
+          // Leave the response sealed; the caller sees no plaintext.
+        }
+      }
       return {
         ok: responseCode >= 200 && responseCode < 300,
         data,
