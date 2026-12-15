@@ -49,6 +49,13 @@ describe('NexusClient command crypto', () => {
       transport: {
         async request(input) {
           const envelope = JSON.parse(input.body || '{}') as Record<string, unknown>;
+          if (envelope.command === 'anx.crypto.keys.publish') {
+            return {
+              status: 200,
+              headers: new Headers(),
+              text: JSON.stringify({ responseCode: 200, responseObject: { ok: true } }),
+            };
+          }
           captured = envelope;
           const aad = deriveAad(
             String(envelope.command),
@@ -85,6 +92,43 @@ describe('NexusClient command crypto', () => {
     expect(captured!.crypto).toMatchObject({ v: 1, mode: 'sealed', keyId: 'region-key' });
   });
 
+  it('publishes the identity key once across sealed sends', async () => {
+    const { crypto, clientPublic } = await makeCrypto();
+    let publishes = 0;
+    const client = new NexusClient({
+      baseUrl: 'https://region.test',
+      crypto,
+      transport: {
+        async request(input) {
+          const envelope = JSON.parse(input.body || '{}') as Record<string, unknown>;
+          if (envelope.command === 'anx.crypto.keys.publish') {
+            publishes += 1;
+            return {
+              status: 200,
+              headers: new Headers(),
+              text: JSON.stringify({ responseCode: 200, responseObject: { ok: true } }),
+            };
+          }
+          const aad = deriveAad(String(envelope.command), String(envelope.requestId));
+          const sealed = await sealSealed(utf8(JSON.stringify({ ok: true })), clientPublic, ALG, aad);
+          return {
+            status: 200,
+            headers: new Headers(),
+            text: JSON.stringify({
+              command: envelope.command,
+              requestId: envelope.requestId,
+              responseCode: 200,
+              crypto: { v: 1, mode: 'sealed', keyId: 'client-key', sealed },
+            }),
+          };
+        },
+      },
+    });
+    await client.send('anx.test', { a: 1 }, { crypto: true });
+    await client.send('anx.test', { a: 2 }, { crypto: true });
+    expect(publishes).toBe(1);
+  });
+
   it('leaves a plaintext send unchanged', async () => {
     const { crypto } = await makeCrypto();
     let captured: Record<string, unknown> | null = null;
@@ -119,7 +163,15 @@ describe('NexusClient command crypto', () => {
         resolver: { resolve: async () => null, resolveForCommand: async () => null },
       },
       transport: {
-        async request() {
+        async request(input) {
+          const envelope = JSON.parse(input.body || '{}') as Record<string, unknown>;
+          if (envelope.command === 'anx.crypto.keys.publish') {
+            return {
+              status: 200,
+              headers: new Headers(),
+              text: JSON.stringify({ responseCode: 200, responseObject: { ok: true } }),
+            };
+          }
           throw new Error('should not send');
         },
       },
@@ -184,6 +236,13 @@ describe('NexusClient command crypto', () => {
       transport: {
         async request(input) {
           const envelope = JSON.parse(input.body || '{}') as Record<string, unknown>;
+          if (envelope.command === 'anx.crypto.keys.publish') {
+            return {
+              status: 200,
+              headers: new Headers(),
+              text: JSON.stringify({ responseCode: 200, responseObject: { ok: true } }),
+            };
+          }
           if (envelope.command === 'anx.crypto.keys.get') {
             return {
               status: 200,

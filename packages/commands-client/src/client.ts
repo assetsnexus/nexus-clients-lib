@@ -158,6 +158,8 @@ export class NexusClient {
   private readonly cryptoResolver?: CryptoKeyResolver & {
     invalidate?: (keyId: string) => void;
   };
+  /** Set once the identity's public key has been published this session. */
+  private cryptoPublished = false;
 
   constructor(opts: NexusClientOptions) {
     const baseUrl = opts.baseUrl?.replace(/\/$/, '') ?? '';
@@ -312,6 +314,9 @@ export class NexusClient {
 
     const cryptoEnabled = options.crypto ?? this.crypto?.enabled ?? false;
     if (cryptoEnabled && this.cryptoResolver) {
+      // Publish the identity's public key once so the region can seal the
+      // response to it. The publish itself is plaintext (no recursion).
+      await this.ensureCryptoPublished();
       const recipient = await this.cryptoResolver.resolveForCommand(command);
       if (!recipient) {
         throw new CryptoError(
@@ -594,6 +599,25 @@ export class NexusClient {
     const metadata: Record<string, unknown> = { ...(extra || {}) };
     if (Object.keys(routing).length) metadata.routing = routing;
     return Object.keys(metadata).length ? metadata : undefined;
+  }
+
+  private async ensureCryptoPublished(): Promise<void> {
+    if (this.cryptoPublished || !this.crypto) return;
+    this.cryptoPublished = true;
+    try {
+      await this.send(
+        'anx.crypto.keys.publish',
+        {
+          keyId: this.crypto.identity.keyId,
+          alg: this.crypto.identity.alg,
+          publicKey: this.crypto.identity.publicKey,
+        },
+        { crypto: false },
+      );
+    } catch {
+      // Retry on the next sealed send.
+      this.cryptoPublished = false;
+    }
   }
 
   private resolveIdentity(
