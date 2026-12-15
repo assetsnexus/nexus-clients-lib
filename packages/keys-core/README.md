@@ -29,11 +29,7 @@ platform default: most cloud apps do not implement it, and an app may instead
 manage its own keys and backups. It matters for compliance regimes such as
 BSI C5 (key management / key backup).
 
-**Recommended:** an app that stores user/org data should declare, in its
-manifest, a backup/restore component (a Docker image ref) that Nexus installs on
-the asset-based Spheres it runs on, so users and orgs can back up their data and
-keys for recovery. The component reuses this package's archive format; the
-region keeps the authority/2FA policy.
+**Recommended:** an app that stores user/org data can declare a **required sidecar** in its manifest (`sidecarCatalog`) or blueprint; the asset self-deploys it on the asset or registry. For **edge-hosted Spheres** (the `self_hosted` placement: a Nexus asset with a sub `anx-region-node` sidecar on a VM or edge/office hardware), that sidecar is what backs up the app's data and keys for recovery. The component reuses this package's archive format; the region keeps the authority/2FA policy.
 
 ## Usage
 
