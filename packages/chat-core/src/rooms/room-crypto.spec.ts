@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createRoomCrypto,
+  createWebRoomCryptoStore,
   decryptRoomPayload,
   encryptRoomPayload,
   unwrapRoomKeyForDevice,
@@ -176,6 +177,36 @@ describe('room-crypto (client_v1)', () => {
     const encrypted = await encryptRoomPayload(ROOM_KEY, 'hello');
     const wrong = Buffer.alloc(32, 1).toString('base64url');
     await expect(decryptRoomPayload(wrong, encrypted)).rejects.toThrow();
+  });
+
+  it('createWebRoomCryptoStore round-trips through localStorage', async () => {
+    const backing = new Map<string, string>();
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (key: string) => backing.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        backing.set(key, value);
+      },
+      removeItem: (key: string) => {
+        backing.delete(key);
+      },
+    };
+    try {
+      const web = createWebRoomCryptoStore('test.roomCrypto');
+      const device = {
+        deviceId: 'd1',
+        algorithm: 'p256' as const,
+        publicKey: 'pk',
+        privateKeyJwk: { kty: 'EC' },
+      };
+      await web.saveDeviceKey(device);
+      expect(await web.loadDeviceKey()).toEqual(device);
+      await web.saveRoomKey('r1', 'key');
+      expect(await web.loadRoomKey('r1')).toBe('key');
+      await web.saveRoomKey('r1', null);
+      expect(await web.loadRoomKey('r1')).toBeNull();
+    } finally {
+      delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 
   it('upgradeRoom fails closed when a member has no device key', async () => {

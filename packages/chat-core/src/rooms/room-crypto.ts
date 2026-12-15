@@ -252,6 +252,48 @@ function newDeviceId(): string {
   return b64url(randomBytes(16));
 }
 
+/**
+ * localStorage-backed store for the room crypto. Suitable for browsers and
+ * Electron renderers; a host with a stronger store (OS keychain, IndexedDB)
+ * can implement `RoomCryptoStore` itself.
+ */
+export function createWebRoomCryptoStore(prefix = 'anx.roomCrypto'): RoomCryptoStore {
+  const deviceKey = `${prefix}.deviceKey`;
+  const roomPrefix = `${prefix}.roomKey.`;
+  const storage = (globalThis as { localStorage?: Storage }).localStorage;
+  const read = (key: string): unknown => {
+    try {
+      const raw = storage?.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  };
+  const write = (key: string, value: unknown): void => {
+    try {
+      if (value == null) storage?.removeItem(key);
+      else storage?.setItem(key, JSON.stringify(value));
+    } catch {
+      // Quota / privacy mode: the in-memory cache still works for this session.
+    }
+  };
+  return {
+    async loadDeviceKey() {
+      return read(deviceKey) as StoredDeviceKey | null;
+    },
+    async saveDeviceKey(key) {
+      write(deviceKey, key);
+    },
+    async loadRoomKey(roomId) {
+      const row = read(roomPrefix + roomId) as { key?: string } | null;
+      return row && typeof row.key === 'string' ? row.key : null;
+    },
+    async saveRoomKey(roomId, key) {
+      write(roomPrefix + roomId, key ? { key } : null);
+    },
+  };
+}
+
 export function createRoomCrypto(opts: {
   client: RoomCryptoClient;
   store: RoomCryptoStore;

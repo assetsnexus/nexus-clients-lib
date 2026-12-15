@@ -8,6 +8,7 @@ export type {
   NexusChat,
   CreateNexusChatOptions,
   RoomCrypto,
+  RoomCryptoStore,
   ChatContact,
   ChatTurn,
   ChatFeatures,
@@ -30,6 +31,7 @@ export declare function createNexusChat(...args: unknown[]): import('@nexus/chat
 export declare const DEFAULT_FEATURES: import('@nexus/chat-core').ChatFeatures;
 export declare function findChatContact(...args: unknown[]): import('@nexus/chat-core').ChatContact | null;
 export declare function createRoomCrypto(...args: unknown[]): import('@nexus/chat-core').RoomCrypto;
+export declare function createWebRoomCryptoStore(...args: unknown[]): import('@nexus/chat-core').RoomCryptoStore;
 
 export declare const NexusChatApp: ComponentType<NexusChatAppProps>;
 export type NexusChatAppProps = Record<string, unknown> & {
