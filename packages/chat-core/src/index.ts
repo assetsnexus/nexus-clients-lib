@@ -1,3 +1,4 @@
+import type { RoomCrypto } from './rooms/room-crypto.js';
 import type {
   ChatTransport,
   AgentSource,
@@ -2270,6 +2271,11 @@ export type CreateNexusChatOptions = {
   cacheScope?: string | null;
   /** Initial turns fetched when a thread opens with no cache. Default 20. */
   historyInitialLimit?: number;
+  /**
+   * Client-side E2E (`client_v1`) room crypto. When set, a room send encrypts
+   * the body with the room key and a room read decrypts client-scoped bodies.
+   */
+  roomCrypto?: RoomCrypto;
 };
 
 /**
@@ -4246,9 +4252,17 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
         logLockedAgentRefusal(gated);
         return { ok: false, code: gated.code, message: gated.message };
       }
+      let body = text;
+      if (opts.roomCrypto) {
+        // `getRoomKey` returns null for a non-client_v1 room, so a plaintext
+        // room is unchanged; a client_v1 room encrypts (and fails closed if the
+        // key is unavailable).
+        const roomKey = await opts.roomCrypto.getRoomKey(roomId);
+        if (roomKey) body = await opts.roomCrypto.encryptPayload(roomKey, text);
+      }
       const result = await opts.client.send('anx.communicate.rooms.message.send', {
         roomId,
-        text,
+        text: body,
       });
       return result;
     },
