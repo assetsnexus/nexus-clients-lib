@@ -18,7 +18,8 @@ import type { IdentityContext, TokenProvider } from './token-provider.js';
 import { classifyCommandRequest } from './transports/command-classify.js';
 import { fromUtf8, utf8 } from './crypto/encoding.js';
 import { deriveAad, openSealed, sealSealed } from './crypto/sealed.js';
-import { CryptoError, type CryptoClientOptions } from './crypto/types.js';
+import { createCryptoKeyDirectory } from './crypto/key-directory.js';
+import { CryptoError, type CryptoClientOptions, type CryptoKeyResolver } from './crypto/types.js';
 import { RoutedTransport } from './transports/routed-transport.js';
 import {
   type CommandResponse,
@@ -154,6 +155,9 @@ export class NexusClient {
   private readonly opts: NexusClientOptions;
   private readonly context?: { orgId?: string; nodeSlug?: string };
   private readonly crypto?: CryptoClientOptions;
+  private readonly cryptoResolver?: CryptoKeyResolver & {
+    invalidate?: (keyId: string) => void;
+  };
 
   constructor(opts: NexusClientOptions) {
     const baseUrl = opts.baseUrl?.replace(/\/$/, '') ?? '';
@@ -167,6 +171,16 @@ export class NexusClient {
     this.opts = opts;
     this.context = opts.context;
     this.crypto = opts.crypto;
+    if (opts.crypto) {
+      this.cryptoResolver =
+        opts.crypto.resolver ??
+        createCryptoKeyDirectory({
+          // The key lookup itself must stay plaintext (no recursion).
+          send: (command, payload) => this.send(command, payload, { crypto: false }),
+          recipientKeyId: opts.crypto.recipientKeyId ?? opts.routes?.publicKeyId,
+          trustStore: opts.crypto.trustStore,
+        });
+    }
     this.tokenProvider = opts.tokenProvider;
     this.identity = opts.identity;
     this.fetchImpl = opts.fetchImpl || fetch;
@@ -297,8 +311,8 @@ export class NexusClient {
     }
 
     const cryptoEnabled = options.crypto ?? this.crypto?.enabled ?? false;
-    if (cryptoEnabled && this.crypto) {
-      const recipient = await this.crypto.resolver.resolveForCommand(command);
+    if (cryptoEnabled && this.cryptoResolver) {
+      const recipient = await this.cryptoResolver.resolveForCommand(command);
       if (!recipient) {
         throw new CryptoError(
           'CRYPTO_KEY_UNKNOWN',
@@ -373,7 +387,25 @@ export class NexusClient {
         }
       }
 
-      return this.mapResponse<T>(response, requestId, rateLimit);
+      const mapped = this.mapResponse<T>(response, requestId, rateLimit);
+      if (
+        cryptoEnabled &&
+        this.cryptoResolver &&
+        !options._cryptoRetried &&
+        mapped.ok === false &&
+        mapped.kind === 'error' &&
+        mapped.error?.code === 'CRYPTO_KEY_UNKNOWN'
+      ) {
+        // The recipient key rotated: refresh the directory and retry once.
+        const recipient = await this.cryptoResolver.resolveForCommand(command);
+        if (recipient) this.cryptoResolver.invalidate?.(recipient.keyId);
+        return this.send(command, payload, {
+          ...options,
+          requestId,
+          _cryptoRetried: true,
+        } as SendOptions);
+      }
+      return mapped;
     } catch (err) {
       if (err instanceof NexusError && err.code === 'UNAUTHORIZED' && options._authRetried !== true) {
         const refreshed = await this.tokenProvider?.refresh?.();

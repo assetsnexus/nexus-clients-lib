@@ -174,4 +174,57 @@ describe('NexusClient command crypto', () => {
       code: 'CRYPTO_INVALID',
     });
   });
+
+  it('refreshes the key and retries once on CRYPTO_KEY_UNKNOWN', async () => {
+    const { crypto, clientPublic, regionPublic } = await makeCrypto();
+    let attempts = 0;
+    const client = new NexusClient({
+      baseUrl: 'https://region.test',
+      crypto: { ...crypto, resolver: undefined, recipientKeyId: 'region-key' },
+      transport: {
+        async request(input) {
+          const envelope = JSON.parse(input.body || '{}') as Record<string, unknown>;
+          if (envelope.command === 'anx.crypto.keys.get') {
+            return {
+              status: 200,
+              headers: new Headers(),
+              text: JSON.stringify({
+                responseCode: 200,
+                responseObject: { keyId: 'region-key', alg: ALG, publicKey: regionPublic },
+              }),
+            };
+          }
+          attempts += 1;
+          if (attempts === 1) {
+            return {
+              status: 400,
+              headers: new Headers(),
+              text: JSON.stringify({
+                responseCode: 400,
+                errorObjects: [{ code: 'CRYPTO_KEY_UNKNOWN', message: 'stale' }],
+              }),
+            };
+          }
+          const aad = deriveAad(String(envelope.command), String(envelope.requestId));
+          const sealed = await sealSealed(
+            utf8(JSON.stringify({ ok: true })),
+            clientPublic,
+            ALG,
+            aad,
+          );
+          return {
+            status: 200,
+            headers: new Headers(),
+            text: JSON.stringify({
+              responseCode: 200,
+              crypto: { v: 1, mode: 'sealed', keyId: 'client-key', sealed },
+            }),
+          };
+        },
+      },
+    });
+    const result = await client.send('anx.test', { a: 1 }, { crypto: true });
+    expect(result.ok).toBe(true);
+    expect(attempts).toBe(2);
+  });
 });

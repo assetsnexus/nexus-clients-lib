@@ -51,9 +51,30 @@ export interface CryptoIdentity {
   privateKey: CryptoKey;
 }
 
+export interface CryptoTrustRecord {
+  keyId: string;
+  fingerprint: string;
+  trustState: TrustState;
+}
+
+/** Optional per-contact trust store for key-change detection. */
+export interface CryptoTrustStore {
+  get(ownerKey: string): Promise<CryptoTrustRecord | null>;
+  set(ownerKey: string, value: CryptoTrustRecord): Promise<void>;
+}
+
 export interface CryptoClientOptions {
   identity: CryptoIdentity;
-  resolver: CryptoKeyResolver;
+  /**
+   * Resolve the recipient key. When omitted, the client builds a key directory
+   * from `anx.crypto.keys.get` using `recipientKeyId` (or the region's
+   * `publicKeyId`).
+   */
+  resolver?: CryptoKeyResolver;
+  /** Default recipient key id (e.g. the region's `publicKeyId`). */
+  recipientKeyId?: string;
+  /** Optional trust store for key-change detection. */
+  trustStore?: CryptoTrustStore;
   /** Seal every command by default. A per-call `crypto` option overrides. */
   enabled?: boolean;
 }

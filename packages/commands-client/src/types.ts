@@ -207,6 +207,8 @@ export type SendOptions = {
   crypto?: boolean;
   /** Internal: set after a single 401→refresh retry to prevent recursion. */
   _authRetried?: boolean;
+  /** Internal: set after a single CRYPTO_KEY_UNKNOWN refresh retry. */
+  _cryptoRetried?: boolean;
 };
 
 export function isLikelyReadCommand(command: string): boolean {
