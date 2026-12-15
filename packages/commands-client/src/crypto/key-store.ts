@@ -7,6 +7,7 @@
  * test or an older WebView.
  */
 import { fromB64url, b64url } from './encoding.js';
+import { generateMlKemIdentity } from './sealed.js';
 
 export interface StoredCryptoIdentity {
   keyId: string;
@@ -121,6 +122,95 @@ export function createWebCryptoKeyStore(): CryptoKeyStore {
         /* storage unavailable */
       }
     },
+  };
+}
+
+/**
+ * ML-KEM-768 identity store.
+ *
+ * WebCrypto has no ML-KEM primitive, so the raw FIPS 203 secret key is stored
+ * as base64url bytes (IndexedDB when available, otherwise localStorage). Unlike
+ * the P-256 store this key is extractable by design; treat the storage as
+ * sensitive and keep it behind the same origin/2FA policy as the session.
+ */
+export interface StoredMlKemIdentity {
+  keyId: string;
+  /** base64url SPKI. */
+  publicKey: string;
+  /** base64url raw secret key (2400 bytes). */
+  secretKey: string;
+}
+
+export interface MlKemKeyStore {
+  load(userId: string): Promise<StoredMlKemIdentity | null>;
+  save(userId: string, identity: StoredMlKemIdentity): Promise<void>;
+}
+
+const MLKEM_LS_PREFIX = 'anx_cmd_crypto_mlkem';
+
+export function createMlKemKeyStore(): MlKemKeyStore {
+  return {
+    async load(userId) {
+      if (hasIndexedDb()) {
+        try {
+          const row = (await idbGet(`${MLKEM_LS_PREFIX}:${userId}`)) as StoredMlKemIdentity | null;
+          if (row?.secretKey) return row;
+        } catch {
+          /* fall through to localStorage */
+        }
+      }
+      try {
+        const raw = localStorage.getItem(`${MLKEM_LS_PREFIX}:${userId}`);
+        if (!raw) return null;
+        const stored = JSON.parse(raw) as StoredMlKemIdentity;
+        return stored?.secretKey ? stored : null;
+      } catch {
+        return null;
+      }
+    },
+    async save(userId, identity) {
+      if (hasIndexedDb()) {
+        try {
+          await idbPut(`${MLKEM_LS_PREFIX}:${userId}`, identity);
+          return;
+        } catch {
+          /* fall through to localStorage */
+        }
+      }
+      try {
+        localStorage.setItem(`${MLKEM_LS_PREFIX}:${userId}`, JSON.stringify(identity));
+      } catch {
+        /* storage unavailable */
+      }
+    },
+  };
+}
+
+/**
+ * Generate and persist an ML-KEM-768 identity, returning the crypto identity
+ * shape `NexusClient` expects (`privateKey` is the raw secret key).
+ */
+export async function createMlKemIdentity(
+  userId: string,
+  keyId: string,
+  store: MlKemKeyStore = createMlKemKeyStore(),
+): Promise<{ keyId: string; alg: 'ml-kem-768-hkdf-sha256-aes256gcm'; publicKey: string; privateKey: Uint8Array }> {
+  const existing = await store.load(userId);
+  if (existing) {
+    return {
+      keyId: existing.keyId,
+      alg: 'ml-kem-768-hkdf-sha256-aes256gcm',
+      publicKey: existing.publicKey,
+      privateKey: fromB64url(existing.secretKey),
+    };
+  }
+  const generated = generateMlKemIdentity();
+  await store.save(userId, { keyId, publicKey: generated.publicKey, secretKey: generated.secretKeyB64 });
+  return {
+    keyId,
+    alg: 'ml-kem-768-hkdf-sha256-aes256gcm',
+    publicKey: generated.publicKey,
+    privateKey: generated.secretKey,
   };
 }
 

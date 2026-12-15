@@ -165,7 +165,7 @@ file-backed surface, not only canvases.
 
 ### Post-quantum and key helpers (`sdk-v0.5.33`)
 
-`@nexus/keys-core` is the generic key-export archive (`anxkeyexport` v1 `scrypt`/`rsa` + v2 `mlkem`) and the expiring/cancelable share-link helpers. `@nexus/commands-client` gains opt-in command-payload encryption (`NexusClient({ crypto: true })`) and key-change warnings/rehandshake. Both are additive; existing apps need no change. Requires Node.js 24+ (native ML-KEM/ML-DSA and the TLS hybrid group).
+`@nexus/keys-core` is the generic key-export archive (`anxkeyexport` v1 `scrypt`/`rsa` + v2 `mlkem`) and the expiring/cancelable share-link helpers. `@nexus/commands-client` gains opt-in command-payload encryption (`NexusClient({ crypto: true })`) and key-change warnings/rehandshake. Client-side sealing supports **ML-KEM-768** (`alg: 'ml-kem-768-hkdf-sha256-aes256gcm'`, via `@noble/post-quantum`, byte-compatible with the region) with P-256 as a fallback; use `generateMlKemIdentity()` / `createMlKemIdentity()` and publish the SPKI via `anx.crypto.keys.publish`. Both are additive; existing apps need no change. Requires Node.js 24+ (native ML-KEM/ML-DSA and the TLS hybrid group).
 
 ```json
 {

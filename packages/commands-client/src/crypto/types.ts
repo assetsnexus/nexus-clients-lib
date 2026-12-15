@@ -10,6 +10,7 @@
 export type CommandCryptoAlg =
   | 'x25519-hkdf-sha256-aes256gcm'
   | 'p256-hkdf-sha256-aes256gcm'
+  | 'ml-kem-768-hkdf-sha256-aes256gcm'
   | 'rsa-oaep-sha256-aes256gcm';
 
 export type CommandCryptoMode = 'sealed' | 'session';
@@ -47,8 +48,14 @@ export interface CryptoIdentity {
   alg: CommandCryptoAlg;
   /** base64url SPKI (published via `anx.crypto.keys.publish`). */
   publicKey: string;
-  /** The matching private key. Never leaves the client. */
-  privateKey: CryptoKey;
+  /**
+   * The matching private key. Never leaves the client.
+   *
+   * ECDH algorithms use a WebCrypto `CryptoKey`; ML-KEM-768 uses the raw
+   * FIPS 203 secret key bytes (2400 bytes), because WebCrypto has no ML-KEM
+   * primitive. See `generateMlKemIdentity()`.
+   */
+  privateKey: CryptoKey | Uint8Array;
 }
 
 export interface CryptoTrustRecord {
