@@ -1790,6 +1790,8 @@ export type NexusChat = {
   downgradeRoomEncryption: (input: {
     roomId: string;
     targetMode: string;
+    /** Current plaintext room key (required by the server for client_v1 → server_group_v1). */
+    plainRoomKey?: string;
   }) => Promise<{ roomId: string; encryptionMode: string }>;
   upsertAiParticipant: (input: {
     roomId: string;
@@ -4358,10 +4360,15 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
       };
     },
     async downgradeRoomEncryption(input) {
-      const result = (await opts.client.send('anx.communicate.rooms.encryption.downgrade', {
+      const payload: Record<string, unknown> = {
         roomId: input.roomId,
         targetMode: input.targetMode,
-      })) as SendResult | unknown;
+      };
+      if (input.plainRoomKey) payload.plainRoomKey = input.plainRoomKey;
+      const result = (await opts.client.send(
+        'anx.communicate.rooms.encryption.downgrade',
+        payload,
+      )) as SendResult | unknown;
       if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
         const fail = result as Extract<SendResult, { ok: false }>;
         throw new Error(fail.message || 'rooms.encryption.downgrade failed');
