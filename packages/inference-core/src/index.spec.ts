@@ -403,3 +403,55 @@ describe('web search, fetch, research', () => {
     expect(res.answer).toEqual({ ok: 'answer' });
   });
 });
+
+describe('provider URLs and OpenRouter/Anthropic', () => {
+  it('uses a custom Mistral base URL', async () => {
+    const calls: string[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+      calls.push(String(url));
+      return jsonResponse(200, { ok: true });
+    });
+    const ai = createInference({
+      env: {},
+      fallback: { mistralApiKey: 'k', mistralBaseUrl: 'https://mistral.example/v1' },
+      models: { mistral: 'm' },
+      fetchImpl: fetchImpl as never,
+    });
+    await ai.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(calls[0]).toContain('mistral.example');
+  });
+
+  it('routes to OpenRouter when configured', async () => {
+    const calls: string[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+      calls.push(String(url));
+      return jsonResponse(200, { ok: true });
+    });
+    const ai = createInference({
+      env: {},
+      fallback: { openrouterApiKey: 'k' },
+      models: { openrouter: 'openai/gpt-4o-mini' },
+      fetchImpl: fetchImpl as never,
+    });
+    await ai.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(ai.lastProvider).toBe('openrouter');
+    expect(calls[0]).toContain('openrouter.ai');
+  });
+
+  it('routes to Anthropic when configured', async () => {
+    const calls: string[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+      calls.push(String(url));
+      return jsonResponse(200, { ok: true });
+    });
+    const ai = createInference({
+      env: {},
+      fallback: { anthropicApiKey: 'k' },
+      models: { anthropic: 'claude-3-5-sonnet-latest' },
+      fetchImpl: fetchImpl as never,
+    });
+    await ai.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(ai.lastProvider).toBe('anthropic');
+    expect(calls[0]).toContain('anthropic.com');
+  });
+});

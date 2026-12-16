@@ -129,7 +129,14 @@ export interface AliasRegistration {
   target: string;
 }
 
-export type ProviderName = 'nexus' | 'local' | 'mistral' | 'openai' | 'deepseek' | 'anthropic';
+export type ProviderName =
+  | 'nexus'
+  | 'local'
+  | 'mistral'
+  | 'openai'
+  | 'openrouter'
+  | 'deepseek'
+  | 'anthropic';
 
 /**
  * Minimal command sender (a `NexusClient` from `@nexus/commands-client` is
@@ -212,8 +219,13 @@ export interface NexusInferenceConfig {
   nexus?: { baseUrl?: string; apiKey?: string; filters?: string; enabled?: boolean };
   fallback?: {
     mistralApiKey?: string;
+    /** Custom Mistral-compatible base URL (default `https://api.mistral.ai/v1`). */
+    mistralBaseUrl?: string;
     openaiApiKey?: string;
     openaiBaseUrl?: string;
+    /** OpenRouter (OpenAI-compatible); model ids are `vendor/model`. */
+    openrouterApiKey?: string;
+    openrouterBaseUrl?: string;
     deepseekApiKey?: string;
     deepseekBaseUrl?: string;
     anthropicApiKey?: string;
@@ -410,6 +422,7 @@ const DEFAULT_MODELS: Record<ProviderName, string> = {
   local: '',
   mistral: 'mistral-small-latest',
   openai: 'gpt-4o-mini',
+  openrouter: '',
   deepseek: 'deepseek-chat',
   anthropic: 'claude-3-5-sonnet-latest',
 };
@@ -417,6 +430,7 @@ const DEFAULT_MODELS: Record<ProviderName, string> = {
 const DEFAULT_EMBEDDING_MODELS: Partial<Record<ProviderName, string>> = {
   mistral: 'mistral-embed',
   openai: 'text-embedding-3-small',
+  openrouter: 'openai/text-embedding-3-small',
   deepseek: 'text-embedding-3-small',
 };
 
@@ -434,8 +448,11 @@ function resolveConfig(config: NexusInferenceConfig): NexusInferenceConfig {
   };
   const fallback = config.fallback ?? {
     mistralApiKey: env.MISTRAL_API_KEY,
+    mistralBaseUrl: env.MISTRAL_API_URL,
     openaiApiKey: env.OPENAI_API_KEY,
     openaiBaseUrl: env.OPENAI_BASE_URL,
+    openrouterApiKey: env.OPENROUTER_API_KEY,
+    openrouterBaseUrl: env.OPENROUTER_BASE_URL,
     deepseekApiKey: env.DEEPSEEK_API_KEY,
     deepseekBaseUrl: env.DEEPSEEK_BASE_URL,
     anthropicApiKey: env.ANTHROPIC_API_KEY,
@@ -453,6 +470,7 @@ function envProviders(config: NexusInferenceConfig): ProviderName[] {
   const out: ProviderName[] = [];
   if (f.mistralApiKey) out.push('mistral');
   if (f.openaiApiKey) out.push('openai');
+  if (f.openrouterApiKey) out.push('openrouter');
   if (f.deepseekApiKey) out.push('deepseek');
   if (f.anthropicApiKey) out.push('anthropic');
   return out;
@@ -775,7 +793,7 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
       }
       case 'mistral':
         return {
-          baseUrl: 'https://api.mistral.ai/v1',
+          baseUrl: trimBase(f.mistralBaseUrl ?? 'https://api.mistral.ai/v1'),
           apiKey: f.mistralApiKey ?? '',
           headers: {},
           model: model || providerDefault('mistral', capability, config),
@@ -786,6 +804,13 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
           apiKey: f.openaiApiKey ?? '',
           headers: {},
           model: model || providerDefault('openai', capability, config),
+        };
+      case 'openrouter':
+        return {
+          baseUrl: trimBase(f.openrouterBaseUrl ?? 'https://openrouter.ai/api/v1'),
+          apiKey: f.openrouterApiKey ?? '',
+          headers: {},
+          model: model || providerDefault('openrouter', capability, config),
         };
       case 'deepseek':
         return {
