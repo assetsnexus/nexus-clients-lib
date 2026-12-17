@@ -2,7 +2,53 @@ import { HomeCommandError, asRecord, str } from './command.js';
 import type { HomePermissionGap } from './contracts.js';
 
 const PERMISSION_HINT =
-  /(permission|forbidden|unauthori[sz]ed|not authorized|access denied|elevation|grant required|not installed|install the app|no .* access|insufficient (scope|role))/i;
+  /(permission|forbidden|unauthori[sz]ed|not authorized|access denied|elevation|grant required|not installed|install the app|no .* access|insufficient (scope|role)|not allowed|command_not_allowed|app_command_forbidden|app_access_forbidden|no nexus grant|needs nexus login|org membership)/i;
+
+/**
+ * Codes that mean "the app's grant does not cover this yet".
+ *
+ * Kept explicit so a code is never mistaken for a generic failure just because
+ * its wording does not match `PERMISSION_HINT`. `COMMAND_NOT_ALLOWED` is the
+ * BFF's own allowlist rejection; `APP_COMMAND_FORBIDDEN` / `APP_ACCESS_FORBIDDEN`
+ * are the region's grant gate; `NO_NEXUS_GRANT` / `NEEDS_NEXUS_LOGIN` mean the
+ * person has not connected (or must reconnect) Nexus.
+ */
+const GRANT_CODES = new Set([
+  'COMMAND_NOT_ALLOWED',
+  'APP_COMMAND_FORBIDDEN',
+  'APP_ACCESS_FORBIDDEN',
+  'NO_NEXUS_GRANT',
+  'NEEDS_NEXUS_LOGIN',
+  'PERMISSION_ELEVATION_REQUIRED',
+  'DATA_ACCESS_APPROVAL_REQUIRED',
+  'SCA_REQUIRED',
+]);
+
+const ORG_CODES = new Set(['ORG_MEMBERSHIP_REQUIRED', 'ORG_ACCESS_REQUIRED', 'TENANT_REQUIRED']);
+
+/**
+ * Capability set a command belongs to, matching the region's consent groups.
+ * Lets a host build a targeted grant request ("this widget needs `work`")
+ * instead of asking for every scope again. Unknown commands return `undefined`
+ * and the host falls back to the app's full requested set.
+ */
+const COMMAND_SCOPE: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^anx\.(tasks|projects|notes|objects)\./, 'work'],
+  [/^anx\.crm\./, 'crm'],
+  [/^anx\.notification\./, 'notifications'],
+  [/^anx\.(file|storage)\./, 'files'],
+  [/^anx\.communicate\./, 'chat:conversations'],
+  [/^anx\.(inference\.(stt|tts|realtime)|agents\.voice-channel)\./, 'voice'],
+  [/^anx\.ai-agents\.(app-installs|app-agent)\./, 'app-agent'],
+];
+
+export function grantScopeForCommand(command?: string): string | undefined {
+  if (!command) return undefined;
+  for (const [pattern, scope] of COMMAND_SCOPE) {
+    if (pattern.test(command)) return scope;
+  }
+  return undefined;
+}
 
 function installClientId(details: unknown): string | undefined {
   const rec = asRecord(details);
@@ -15,6 +61,11 @@ function installClientId(details: unknown): string | undefined {
     str(rec.oauthClientId) ||
     str(asRecord(rec.data).clientId)
   );
+}
+
+function codeOf(error: unknown): string {
+  if (error instanceof HomeCommandError) return String(error.code ?? error.kind ?? '').toUpperCase();
+  return String(str(asRecord(error).code) ?? '').toUpperCase();
 }
 
 /**
@@ -32,9 +83,11 @@ export function isPermissionError(error: unknown): boolean {
       return true;
     }
     if (error.status === 401 || error.status === 403) return true;
+    if (GRANT_CODES.has(codeOf(error)) || ORG_CODES.has(codeOf(error))) return true;
     const haystack = `${error.code ?? ''} ${error.message}`;
     return PERMISSION_HINT.test(haystack);
   }
+  if (GRANT_CODES.has(codeOf(error)) || ORG_CODES.has(codeOf(error))) return true;
   const message = error instanceof Error ? error.message : String(error ?? '');
   return PERMISSION_HINT.test(message);
 }
@@ -57,6 +110,7 @@ export function normalizePermissionGap(
           details: error,
         });
 
+  const code = codeOf(error);
   const clientId = installClientId(err.details);
   if (
     clientId &&
@@ -70,22 +124,25 @@ export function normalizePermissionGap(
     };
   }
 
-  if (err.kind === 'permission_elevation_required') {
+  // A grant gap is checked before the 401/403 → org_access fallback: the BFF
+  // returns 403 for its own allowlist, and the region returns 403 for a missing
+  // command scope. Both mean "expand the grant", not "you lack an org".
+  if (
+    GRANT_CODES.has(code) ||
+    err.kind === 'permission_elevation_required' ||
+    err.kind === 'data_access_approval_required' ||
+    err.kind === 'sca_required'
+  ) {
     return {
       kind: 'grant',
       message: err.message,
       command,
-      elevation: err.elevation,
+      elevation: err.elevation ?? err.dataAccessApproval,
     };
   }
 
-  if (err.kind === 'data_access_approval_required' || err.kind === 'sca_required') {
-    return {
-      kind: 'grant',
-      message: err.message,
-      command,
-      elevation: err.dataAccessApproval ?? err.elevation,
-    };
+  if (ORG_CODES.has(code)) {
+    return { kind: 'org_access', message: err.message };
   }
 
   if (err.status === 401 || err.status === 403 || /org|tenant|membership/i.test(err.message)) {
