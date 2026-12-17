@@ -69,4 +69,22 @@ describe('stt models picker', () => {
     expect(modelSupportsSttStream({ id: 'x', capabilities: ['stt_stream'] })).toBe(true);
     expect(findSttModel(rows, 'b')?.id).toBe('b');
   });
+
+  it('excludes chat/realtime models that merely accept audio', () => {
+    expect(
+      modelHasSttCapability({
+        id: 'gpt-audio-mini',
+        category: 'chat',
+        capabilities: ['tts', 'text_gen', 'stt'],
+      }),
+    ).toBe(false);
+    expect(
+      modelHasSttCapability({
+        id: 'gpt-realtime',
+        category: 'chat',
+        capabilities: ['text_gen', 'realtime_voice', 'stt'],
+      }),
+    ).toBe(false);
+    expect(modelHasSttCapability({ id: 'qwen-asr', category: 'stt', capabilities: ['stt'] })).toBe(true);
+  });
 });

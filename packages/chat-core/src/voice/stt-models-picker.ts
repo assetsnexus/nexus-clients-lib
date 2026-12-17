@@ -26,6 +26,15 @@ export function modelHasSttCapability(model: CapModel | null | undefined): boole
   if (!model || typeof model !== 'object') return false;
   const category = categoryOf(model);
   const caps = lowerCaps(model);
+  // A chat / realtime model that merely *accepts* audio (gpt-audio-mini,
+  // gpt-realtime, gpt-4o-audio) is not a transcription model. Keep it out of
+  // the STT picker; this matches the inference classifyAudioRow.
+  const isConversational =
+    category === 'chat' ||
+    caps.includes('text_gen') ||
+    caps.includes('chat') ||
+    caps.includes('realtime_voice');
+  if (isConversational) return false;
   return (
     category === 'stt' ||
     category.includes('speech_to_text') ||
