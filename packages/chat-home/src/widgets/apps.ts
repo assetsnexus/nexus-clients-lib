@@ -1,4 +1,4 @@
-import type { HomeWidgetDefinition, HomeWidgetLoadResult } from '../contracts.js';
+import type { HomeWidgetContext, HomeWidgetDefinition, HomeWidgetLoadResult } from '../contracts.js';
 import {
   asRecord,
   firstStr,
@@ -24,6 +24,8 @@ export type HomeAppItem = {
   name: string;
   logoUrl?: string;
   homepageUrl?: string;
+  /** Portal page for this app's settings (connected apps), when the host supplies a portal origin. */
+  settingsUrl?: string;
   tagline?: string;
   agents: HomeAppAgent[];
   /** Agents that already have this app enabled (app-install rows). */
@@ -74,10 +76,29 @@ function appOf(raw: unknown): Omit<HomeAppItem, 'agents' | 'installedOnAgentIds'
   };
 }
 
+/** Portal page for an app's connected-apps settings, keyed by the active identity kind. */
+function settingsUrlFor(
+  ctx: HomeWidgetContext,
+  clientId: string,
+  kind: 'private' | 'org',
+): string | undefined {
+  const portal = (ctx.portalBaseUrl ?? '').trim().replace(/\/+$/, '');
+  if (!portal) return undefined;
+  const path = kind === 'org' ? '/b2b/compliance/connected-apps' : '/user/settings/connected-apps';
+  return `${portal}${path}?clientId=${encodeURIComponent(clientId)}`;
+}
+
 /**
- * Installed Nexus apps with their app-owned agents, merged across every
- * identity the client manages so an app installed in an org membership is not
- * invisible while the private identity is active.
+ * Installed Nexus apps with their app-owned agents.
+ *
+ * The list is the union of:
+ *  - the apps the caller holds an active grant for (`anx.oauth2.grants.list`), and
+ *  - every app installed on an agent (`anx.ai-agents.app-installs.list-installed`,
+ *    the app-safe read that returns the caller's own scope with public branding),
+ *    which is how a dependency brain (e.g. CHI) shows up without a direct grant.
+ *
+ * Merged across every identity the client manages so an app installed in an
+ * org membership is not invisible while the private identity is active.
  */
 export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
   id: 'apps',
@@ -86,6 +107,8 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
   refreshOn: ['app-install', 'app-grant', 'agent'],
   async load(ctx): Promise<HomeWidgetLoadResult<HomeAppItem[]>> {
     const identities = appletIdentities(ctx, 'all');
+    const activeKind =
+      ctx.identities?.find((identity) => identity.key === ctx.identity.key)?.kind ?? 'private';
     const appsById = new Map<
       string,
       Omit<HomeAppItem, 'agents' | 'installedOnAgentIds'> & {
@@ -99,21 +122,18 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
 
     await Promise.all(
       identities.map(async (identity) => {
-        let grantsRaw: unknown;
-        try {
-          grantsRaw = unwrapCommandResult(
-            await sendAsIdentity(ctx, identity, 'anx.oauth2.grants.list', {
-              status: 'active',
-              limit: 100,
-            }),
-          );
-        } catch (error) {
+        const grants = await settle(() =>
+          sendAsIdentity(ctx, identity, 'anx.oauth2.grants.list', {
+            status: 'active',
+            limit: 100,
+          }).then(unwrapCommandResult),
+        );
+        if (!grants.ok) {
           failed += 1;
-          if (!firstError) firstError = error;
-          return;
+          if (!firstError) firstError = grants.error;
         }
 
-        const [orgAgents, publicAgents, installs] = await Promise.all([
+        const [orgAgents, publicAgents, installed] = await Promise.all([
           settle(() =>
             sendAsIdentity(ctx, identity, 'anx.ai-agents.virtual-employees.list', {}).then(
               unwrapCommandResult,
@@ -125,12 +145,12 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
             ),
           ),
           settle(() =>
-            sendAsIdentity(ctx, identity, 'anx.ai-agents.app-installs.list', {}).then(
+            sendAsIdentity(ctx, identity, 'anx.ai-agents.app-installs.list-installed', {}).then(
               unwrapCommandResult,
             ),
           ),
         ]);
-        if (!orgAgents.ok || !publicAgents.ok || !installs.ok) anyAgentRailFailed = true;
+        if (!orgAgents.ok || !publicAgents.ok || !installed.ok) anyAgentRailFailed = true;
 
         const agentsById = new Map<string, HomeAppAgent & { oauthClientId?: string }>();
         for (const rail of [orgAgents, publicAgents]) {
@@ -148,24 +168,7 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
           }
         }
 
-        const installsByApp = new Map<string, string[]>();
-        if (installs.ok) {
-          for (const raw of listFrom(installs.value, 'installs')) {
-            const rec = asRecord(raw);
-            if (rec.enabled === false) continue;
-            const clientId = firstStr(rec.oauthClientId, rec.clientId);
-            const target = asRecord(rec.target);
-            const agentId = firstStr(target.veId, target.systemKey, rec.targetKey);
-            if (!clientId) continue;
-            const bucket = installsByApp.get(clientId) ?? [];
-            if (agentId && !bucket.includes(agentId)) bucket.push(agentId);
-            installsByApp.set(clientId, bucket);
-          }
-        }
-
-        for (const raw of listFrom(grantsRaw, 'items', 'grants')) {
-          const base = appOf(raw);
-          if (!base) continue;
+        const upsert = (base: Omit<HomeAppItem, 'agents' | 'installedOnAgentIds'>) => {
           const current =
             appsById.get(base.clientId) ??
             {
@@ -185,11 +188,33 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
               const { oauthClientId: _drop, ...rest } = agent;
               current.agents.set(key, rest);
             }
-          }
-          for (const agentId of installsByApp.get(base.clientId) ?? []) {
-            current.installedOnAgentIds.add(agentId);
+            current.installedOnAgentIds.add(key);
           }
           appsById.set(base.clientId, current);
+        };
+
+        if (grants.ok) {
+          for (const raw of listFrom(grants.value, 'items', 'grants')) {
+            const base = appOf(raw);
+            if (base) upsert(base);
+          }
+        }
+
+        // Installed apps that are not in the grant list (e.g. a dependency
+        // brain). The app-safe read already carries the public name/logo.
+        if (installed.ok) {
+          for (const raw of listFrom(installed.value, 'installs')) {
+            const rec = asRecord(raw);
+            const clientId = firstStr(rec.clientId, rec.oauthClientId);
+            if (!clientId) continue;
+            upsert({
+              clientId,
+              name: firstStr(rec.name, rec.clientName) || clientId,
+              logoUrl: firstStr(rec.logoFileRef, rec.iconUrl, rec.logoUrl),
+              homepageUrl: firstStr(rec.homepageUrl),
+              tagline: firstStr(rec.tagline),
+            });
+          }
         }
       }),
     );
@@ -199,6 +224,7 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
       name: app.name,
       logoUrl: app.logoUrl,
       homepageUrl: app.homepageUrl,
+      settingsUrl: settingsUrlFor(ctx, app.clientId, activeKind),
       tagline: app.tagline,
       agents: Array.from(app.agents.values()),
       installedOnAgentIds: Array.from(app.installedOnAgentIds),
@@ -208,30 +234,10 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
     // assets (`/static/...`). Absolutize them against the right origin (or
     // resolve a legacy file id) so the browser can cache the image normally; a
     // bare path against the app origin is what renders as a broken placeholder.
-    const brandingLogos = new Map<string, string>();
-    await Promise.all(
-      apps
-        .filter((app) => !app.logoUrl)
-        .map(async (app) => {
-          try {
-            const body = asRecord(
-              unwrapCommandResult(
-                await ctx.command.send('anx.oauth2.client.public-branding', {
-                  clientId: app.clientId,
-                }),
-              ),
-            );
-            const ref = firstStr(body.logoFileRef, body.logoUrl);
-            if (ref) brandingLogos.set(app.clientId, ref);
-          } catch {
-            // A missing logo falls back to the app's initials.
-          }
-        }),
-    );
     const withLogos = await Promise.all(
       apps.map(async (app) => ({
         ...app,
-        logoUrl: await resolveLogoUrl(app.logoUrl || brandingLogos.get(app.clientId), {
+        logoUrl: await resolveLogoUrl(app.logoUrl, {
           baseUrl: ctx.publicFilesBaseUrl,
           portalBaseUrl: ctx.portalBaseUrl,
           command: ctx.command,

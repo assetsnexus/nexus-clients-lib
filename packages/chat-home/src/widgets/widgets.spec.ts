@@ -451,11 +451,9 @@ describe('apps widget', () => {
             { _id: 've1', employeeId: 'emp1', name: 'Rune', oauthClientId: 'app1' },
             { _id: 've3', employeeId: 'emp3', name: 'Global', oauthClientId: 'app1' },
           ],
-          'anx.ai-agents.app-installs.list': () =>
+          'anx.ai-agents.app-installs.list-installed': () =>
             ok({
-              installs: [
-                { oauthClientId: 'app1', enabled: true, target: { kind: 've', veId: 've1' } },
-              ],
+              installs: [{ clientId: 'app1', name: 'Xcamp', logoFileRef: '/public-files/app1.png' }],
             }),
         },
         undefined,
@@ -466,7 +464,7 @@ describe('apps widget', () => {
     expect(out.partial).toBe(false);
     expect(out.data?.map((app) => app.clientId)).toEqual(['app1', 'app2']);
     expect(out.data?.[0].agents.map((a) => a.name)).toEqual(['Rune', 'Global']);
-    expect(out.data?.[0].installedOnAgentIds).toEqual(['ve1']);
+    expect(out.data?.[0].installedOnAgentIds).toEqual(['emp1', 'emp3']);
     expect(out.data?.[0]).toMatchObject({
       name: 'Xcamp',
       logoUrl: 'https://r.example/public-files/app1.png',
@@ -485,11 +483,55 @@ describe('apps widget', () => {
         'anx.ai-agents.virtual-employees.list-public': () => {
           throw new Error('nope');
         },
-        'anx.ai-agents.app-installs.list': () => ok({ installs: [] }),
+        'anx.ai-agents.app-installs.list-installed': () => ok({ installs: [] }),
       }),
     );
     expect(out.status).toBe('ok');
     expect(out.partial).toBe(true);
+  });
+
+  it('lists an installed app that has no direct grant (e.g. a dependency brain)', async () => {
+    const out = await runHomeWidget(
+      appsWidget,
+      ctx(
+        {
+          'anx.oauth2.grants.list': () => ok({ items: [] }),
+          'anx.ai-agents.virtual-employees.list': () => [],
+          'anx.ai-agents.virtual-employees.list-public': () => [],
+          'anx.ai-agents.app-installs.list-installed': () =>
+            ok({
+              installs: [{ clientId: 'chi', name: 'CHI Brain', logoFileRef: '/public-files/chi.png' }],
+            }),
+        },
+        undefined,
+        { publicFilesBaseUrl: 'https://r.example' },
+      ),
+    );
+    expect(out.status).toBe('ok');
+    expect(out.data?.map((app) => app.clientId)).toEqual(['chi']);
+    expect(out.data?.[0]).toMatchObject({
+      name: 'CHI Brain',
+      logoUrl: 'https://r.example/public-files/chi.png',
+    });
+  });
+
+  it('links each app to the portal settings page', async () => {
+    const out = await runHomeWidget(
+      appsWidget,
+      ctx(
+        {
+          'anx.oauth2.grants.list': () => ok({ items: [{ clientId: 'app1', clientName: 'A' }] }),
+          'anx.ai-agents.virtual-employees.list': () => [],
+          'anx.ai-agents.virtual-employees.list-public': () => [],
+          'anx.ai-agents.app-installs.list-installed': () => ok({ installs: [] }),
+        },
+        undefined,
+        { portalBaseUrl: 'https://portal.example' },
+      ),
+    );
+    expect(out.data?.[0].settingsUrl).toBe(
+      'https://portal.example/user/settings/connected-apps?clientId=app1',
+    );
   });
 
   it('surfaces a permission gap when the grants rail is denied', async () => {

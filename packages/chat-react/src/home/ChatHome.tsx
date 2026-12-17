@@ -211,7 +211,12 @@ function stringList(value: unknown): string[] {
 }
 
 function initials(value: string | undefined): string {
-  const parts = (value ?? '').trim().split(/\s+/).filter(Boolean);
+  // Drop a parenthetical suffix ("(local:alex)") so it never becomes an initial.
+  const parts = (value ?? '')
+    .replace(/\([^)]*\)/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   if (!parts.length) return '?';
   const head = parts[0][0] ?? '';
   const tail = parts.length > 1 ? parts[parts.length - 1][0] ?? '' : '';
@@ -1007,6 +1012,9 @@ function HomeCardBody({
               : [];
             const firstAgentId = agents.length ? text(agents[0].id) : undefined;
             const homepage = text(item.homepageUrl);
+            const settings = text(item.settingsUrl);
+            // Prefer the portal settings page; fall back to the app's homepage.
+            const openUrl = settings || homepage;
             const logo = text(item.logoUrl);
             return (
               <li key={clientId} className="nexus-chat-home__app">
@@ -1019,7 +1027,11 @@ function HomeCardBody({
                     </span>
                   }
                 />
-                <div className="nexus-chat-home__app-body">
+                <div
+                  className="nexus-chat-home__app-body"
+                  onClick={openUrl ? () => onOpenUrl?.(openUrl) : undefined}
+                  style={openUrl ? { cursor: 'pointer' } : undefined}
+                >
                   <strong>{name}</strong>
                   {text(item.tagline) ? (
                     <span className="nexus-chat-home__muted">{String(item.tagline)}</span>
@@ -1035,11 +1047,11 @@ function HomeCardBody({
                       {label('home.apps.chat')}
                     </button>
                   ) : null}
-                  {homepage ? (
+                  {openUrl ? (
                     <button
                       type="button"
                       className="nexus-chat__btn"
-                      onClick={() => onOpenUrl?.(homepage)}
+                      onClick={() => onOpenUrl?.(openUrl)}
                       disabled={!onOpenUrl}
                     >
                       {label('home.apps.open')}
