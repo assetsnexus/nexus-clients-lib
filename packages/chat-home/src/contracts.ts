@@ -92,6 +92,12 @@ export type HomeWidgetContext = {
   publicFilesBaseUrl?: string;
   /** Portal origin, for app assets that live on the portal (`/static/...`). */
   portalBaseUrl?: string;
+  /**
+   * This client's own Nexus OAuth client id. The Apps applet marks the matching
+   * entry as `isSelf`, so the renderer can hide "Open" for the app it is
+   * already inside.
+   */
+  selfClientId?: string;
   /** Chat/shell translator. Widgets pass stable keys (see `HOME_I18N`). */
   t?: (key: string, vars?: Record<string, unknown>) => string;
   /** Resume or start a conversation with an agent (used by the Apps widget). */
@@ -181,7 +187,10 @@ export type HomeWidgetItemAction = {
   perform(ctx: HomeWidgetContext, item: unknown): Promise<void>;
 };
 
-/** File metadata a renderer can hand to its file viewer. */
+/** Where a home file row lives. */
+export type HomeFileSource = 'storage' | 'workspace' | 'data_room';
+
+/** File metadata a renderer can hand to its file viewer or open action. */
 export type HomeFileRef = {
   id: string;
   name: string;
@@ -189,6 +198,20 @@ export type HomeFileRef = {
   url?: string;
   downloadUrl?: string;
   openPath?: string;
+  /** Storage bucket/workspace id when the row lives in a bucket. */
+  workspaceId?: string;
+  /** Folder id for a mini-app canvas folder row (the row id is the folder id). */
+  folderId?: string;
+  /** Where the row lives, so an opener can pick the portal surface. */
+  source?: HomeFileSource;
+  sourceId?: string;
+  sourceName?: string;
+  /** `canvas` rows open in a canvas viewer; every other row is a file. */
+  kind?: 'canvas' | 'file';
+  /** Identity that owns the row (private context or an org membership). */
+  identityKey?: string;
+  identityLabel?: string;
+  identityKind?: 'private' | 'org';
 };
 
 /**

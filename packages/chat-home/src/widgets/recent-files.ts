@@ -1,5 +1,10 @@
-import type { HomeWidgetContext, HomeWidgetDefinition, HomeWidgetLoadResult } from '../contracts.js';
-import type { HomeIdentityRef } from '../contracts.js';
+import type {
+  HomeFileSource,
+  HomeIdentityRef,
+  HomeWidgetContext,
+  HomeWidgetDefinition,
+  HomeWidgetLoadResult,
+} from '../contracts.js';
 import {
   asRecord,
   firstStr,
@@ -17,8 +22,6 @@ import {
   sendAsIdentityKey,
   sortByDateDesc,
 } from '../identities.js';
-
-export type HomeFileSource = 'storage' | 'workspace' | 'data_room';
 
 export type HomeRecentFileItem = {
   id: string;
@@ -43,6 +46,7 @@ export type HomeRecentFileItem = {
   /** Identity (private context / org membership) the file belongs to. */
   identityKey?: string;
   identityLabel?: string;
+  identityKind?: 'private' | 'org';
 };
 
 function toItem(raw: unknown): HomeRecentFileItem | null {
@@ -165,6 +169,7 @@ export const recentFilesWidget: HomeWidgetDefinition<HomeRecentFileItem[]> = {
           ...item,
           identityKey: identity.key,
           identityLabel: identity.label,
+          identityKind: identity.kind,
         }));
     });
 

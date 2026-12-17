@@ -472,6 +472,44 @@ describe('apps widget', () => {
     });
   });
 
+  it('marks the current client as self and ignores a portal-launcher-only URL', async () => {
+    const out = await runHomeWidget(
+      appsWidget,
+      ctx(
+        {
+          'anx.oauth2.grants.list': () =>
+            ok({
+              items: [
+                {
+                  clientId: 'self',
+                  clientName: 'Xchange',
+                  clientHomepageUrl: 'https://xchange.example',
+                },
+                {
+                  clientId: 'chi',
+                  clientName: 'CHI',
+                  clientPortalLauncher: { enabled: true, launchUrl: 'https://launch.example' },
+                },
+              ],
+            }),
+          'anx.ai-agents.virtual-employees.list': () => [],
+          'anx.ai-agents.virtual-employees.list-public': () => [],
+          'anx.ai-agents.app-installs.list-installed': () => ok({ installs: [] }),
+        },
+        undefined,
+        { selfClientId: 'self' },
+      ),
+    );
+    expect(out.data?.find((app) => app.clientId === 'self')).toMatchObject({
+      isSelf: true,
+      homepageUrl: 'https://xchange.example',
+    });
+    const chi = out.data?.find((app) => app.clientId === 'chi');
+    expect(chi?.isSelf).toBe(false);
+    // A portal launcher is not the manifest's public app URL.
+    expect(chi?.homepageUrl).toBeUndefined();
+  });
+
   it('degrades to partial when one agent rail fails', async () => {
     const out = await runHomeWidget(
       appsWidget,

@@ -30,6 +30,8 @@ export type HomeAppItem = {
   agents: HomeAppAgent[];
   /** Agents that already have this app enabled (app-install rows). */
   installedOnAgentIds: string[];
+  /** True when this entry is the client the dashboard itself is running in. */
+  isSelf?: boolean;
 };
 
 type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
@@ -67,11 +69,10 @@ function appOf(raw: unknown): Omit<HomeAppItem, 'agents' | 'installedOnAgentIds'
     clientId,
     name,
     logoUrl: firstStr(rec.clientLogoFileRef, rec.logoUrl, rec.logoFileRef),
-    homepageUrl: firstStr(
-      rec.clientHomepageUrl,
-      rec.homepageUrl,
-      asRecord(rec.portalLauncher).url,
-    ),
+    // Only the manifest's public homepage counts as an app URL. A portal
+    // launcher/settings path is not a public app surface, so it must not make
+    // "Open" appear for a brain or another non-UI app.
+    homepageUrl: firstStr(rec.clientHomepageUrl, rec.homepageUrl),
     tagline: firstStr(rec.clientTagline, rec.tagline),
   };
 }
@@ -228,6 +229,7 @@ export const appsWidget: HomeWidgetDefinition<HomeAppItem[]> = {
       tagline: app.tagline,
       agents: Array.from(app.agents.values()),
       installedOnAgentIds: Array.from(app.installedOnAgentIds),
+      isSelf: Boolean(ctx.selfClientId && app.clientId === ctx.selfClientId),
     }));
 
     // App logos are region-relative paths (`/public-files/...`) or portal

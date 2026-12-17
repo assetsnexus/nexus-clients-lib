@@ -57,7 +57,12 @@ export type NexusChatAppProps = Record<string, unknown> & {
   /** Shared durable cache for home payloads; defaults to the chat cache. */
   homeCache?: import('@nexus/chat-home').HomeCache;
   homePublicFilesBaseUrl?: string;
+  homeRegionBaseUrl?: string;
   homePortalBaseUrl?: string;
+  homeFileOpener?: 'auto' | 'inline' | 'portal';
+  homeFileEvents?: import('@nexus/chat-home').HomeFileOpenEventSink;
+  /** This client's own Nexus OAuth client id; the Apps applet hides "Open" for it. */
+  selfClientId?: string;
   onHomeOpenApps?: () => void;
   notificationsEnabled?: boolean;
   onToggleNotifications?: (enabled: boolean) => void;
@@ -92,6 +97,10 @@ export type ChatHomeProps = Record<string, unknown> & {
   cache: import('@nexus/chat-home').HomeCache;
   publicFilesBaseUrl?: string;
   portalBaseUrl?: string;
+  regionBaseUrl?: string;
+  selfClientId?: string;
+  fileOpenMode?: import('@nexus/chat-home').HomeFileOpenMode;
+  fileOpenEvents?: import('@nexus/chat-home').HomeFileOpenEventSink;
   notificationsEnabled?: boolean;
   onToggleNotifications?: (enabled: boolean) => void;
   onConfigureNotifications?: () => void;
@@ -516,6 +525,57 @@ export declare const VoiceActivityIcon: ComponentType<{
   title?: string;
   store?: VoiceActivityStore;
 }>;
+
+// ── File preview model (shared by hosts that render their own viewer) ──────
+export type ViewerFileRef = {
+  id: string;
+  name: string;
+  mimeType?: string | null;
+  url?: string | null;
+  downloadUrl?: string | null;
+};
+export type LoadedPreview =
+  | { kind: 'image'; objectUrl: string }
+  | { kind: 'audio'; objectUrl: string }
+  | { kind: 'video'; objectUrl: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'markdown'; html: string }
+  | { kind: 'html'; srcdoc: string }
+  | { kind: 'office-word'; srcdoc: string }
+  | { kind: 'office-sheet'; sheetName: string; rows: unknown[][]; sheets: string[] }
+  | {
+      kind: 'office-slide';
+      slides: Array<{ index: number; text: string; images: string[] }>;
+      downloadUrl: string | null;
+    }
+  | { kind: 'pdf'; objectUrl: string }
+  | { kind: 'other'; downloadUrl: string | null; message: string };
+export declare const PREVIEW_KIND: {
+  readonly TEXT: 'text';
+  readonly MARKDOWN: 'markdown';
+  readonly HTML: 'html';
+  readonly PDF: 'pdf';
+  readonly IMAGE: 'image';
+  readonly AUDIO: 'audio';
+  readonly VIDEO: 'video';
+  readonly OFFICE_WORD: 'office-word';
+  readonly OFFICE_SHEET: 'office-sheet';
+  readonly OFFICE_SLIDE: 'office-slide';
+  readonly OTHER: 'other';
+};
+export type PreviewKind = (typeof PREVIEW_KIND)[keyof typeof PREVIEW_KIND];
+export declare function detectPreviewKind(
+  contentType?: string | null,
+  name?: string | null,
+): PreviewKind;
+export declare function loadViewerPreview(
+  file: ViewerFileRef,
+  deps: {
+    purify: { sanitize: (dirty: string, config?: unknown) => string };
+    parseMarkdown: (src: string) => string;
+  },
+): Promise<LoadedPreview>;
+export declare function loadViewerPreviewDefault(file: ViewerFileRef): Promise<LoadedPreview>;
 `;
 
 writeFileSync(join(dir, 'index.d.ts'), dts);

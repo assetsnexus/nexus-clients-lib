@@ -18,9 +18,72 @@ function cellText(cell: unknown): string {
   return String(cell);
 }
 
+function MediaPreview({
+  kind,
+  src,
+  name,
+}: {
+  kind: 'audio' | 'video';
+  src: string;
+  name: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <div className="nexus-chat__viewer-other">
+        <p>This {kind} file could not be played in the browser.</p>
+        <a className="nexus-chat__btn" href={src} download={name}>
+          Download
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <div className="nexus-chat__viewer-media">
+      {kind === 'audio' ? (
+        <audio
+          className="nexus-chat__viewer-audio"
+          src={src}
+          controls
+          preload="metadata"
+          aria-label={`Audio preview: ${name}`}
+          onError={() => setFailed(true)}
+        >
+          Your browser does not support audio playback.
+        </audio>
+      ) : (
+        <video
+          className="nexus-chat__viewer-video"
+          src={src}
+          controls
+          playsInline
+          preload="metadata"
+          aria-label={`Video preview: ${name}`}
+          onError={() => setFailed(true)}
+        >
+          Your browser does not support video playback.
+        </video>
+      )}
+      <div className="nexus-chat__viewer-media-actions">
+        <a className="nexus-chat__btn" href={src} target="_blank" rel="noreferrer noopener">
+          Open in new tab
+        </a>
+        <a className="nexus-chat__btn" href={src} download={name}>
+          Download
+        </a>
+      </div>
+    </div>
+  );
+}
+
 function PreviewBody({ preview, name }: { preview: LoadedPreview; name: string }) {
   if (preview.kind === 'image') {
     return <img className="nexus-chat__viewer-img" src={preview.objectUrl} alt={name} />;
+  }
+  if (preview.kind === 'audio' || preview.kind === 'video') {
+    return <MediaPreview kind={preview.kind} src={preview.objectUrl} name={name} />;
   }
   if (preview.kind === 'text') {
     return <pre className="nexus-chat__viewer-pre">{preview.text}</pre>;

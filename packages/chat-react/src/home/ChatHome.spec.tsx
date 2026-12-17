@@ -1,9 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { CommandClient, NexusChat } from '@nexus/chat-core';
-import { HomeCommandError, type HomeCache } from '@nexus/chat-home';
-import { ChatHome } from './ChatHome.js';
+import {
+  HomeCommandError,
+  registerHomeFileOpenAction,
+  registerHomeObjectViewResolver,
+  resetHomeFileOpenActions,
+  resetHomeObjectViewResolvers,
+  type HomeCache,
+} from '@nexus/chat-home';
+import { ChatHome, type ChatHomeProps } from './ChatHome.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -49,7 +56,10 @@ function memoryCache(): HomeCache {
 
 const mounted: Array<{ container: HTMLElement; root: Root }> = [];
 
-async function mount(routes: Routes): Promise<HTMLElement> {
+async function mount(
+  routes: Routes,
+  props: Partial<ChatHomeProps> = {},
+): Promise<HTMLElement> {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -61,6 +71,7 @@ async function mount(routes: Routes): Promise<HTMLElement> {
         client={client({ ...EMPTY_ROUTES, ...routes })}
         identity={{ key: 'u1:o1', userId: 'u1', orgId: 'o1' }}
         cache={memoryCache()}
+        {...props}
       />,
     );
   });
@@ -71,6 +82,8 @@ async function mount(routes: Routes): Promise<HTMLElement> {
 }
 
 afterEach(async () => {
+  resetHomeFileOpenActions();
+  resetHomeObjectViewResolvers();
   for (const entry of mounted.splice(0)) {
     await act(async () => entry.root.unmount());
     entry.container.remove();
@@ -105,6 +118,86 @@ describe('ChatHome', () => {
       (button) => button.textContent === 'Chat',
     );
     expect(chatButtons).toHaveLength(1);
+    const openButtons = Array.from(container.querySelectorAll('button')).filter(
+      (button) => button.textContent === 'Open',
+    );
+    expect(openButtons).toHaveLength(1);
+  });
+
+  it('hides Open for the current client but keeps Chat', async () => {
+    const container = await mount(
+      {
+        'anx.oauth2.grants.list': () => ({
+          items: [
+            {
+              clientId: 'self',
+              clientName: 'Xchange',
+              clientHomepageUrl: 'https://xchange.example',
+            },
+          ],
+        }),
+        'anx.ai-agents.virtual-employees.list': () => [
+          { _id: 've1', employeeId: 'emp1', name: 'Rune', oauthClientId: 'self' },
+        ],
+      },
+      { selfClientId: 'self' },
+    );
+    const labels = Array.from(container.querySelectorAll('button')).map((button) =>
+      button.textContent,
+    );
+    expect(labels).toContain('Chat');
+    expect(labels).not.toContain('Open');
+  });
+
+  it('hides both actions for an app without a public homepage', async () => {
+    const container = await mount({
+      'anx.oauth2.grants.list': () => ({
+        items: [{ clientId: 'chi', clientName: 'CHI' }],
+      }),
+      'anx.ai-agents.virtual-employees.list': () => [
+        { _id: 've1', employeeId: 'emp1', name: 'Brain', oauthClientId: 'chi' },
+      ],
+    });
+    const labels = Array.from(container.querySelectorAll('button')).map((button) =>
+      button.textContent,
+    );
+    expect(labels).not.toContain('Chat');
+    expect(labels).not.toContain('Open');
+  });
+
+  it('opens a Work row through the host object-view resolver', async () => {
+    const onOpenUrl = vi.fn();
+    registerHomeObjectViewResolver({
+      id: 'app-object-view',
+      canResolve: (ref) => ref.appId === 'self' && ref.type === 'generic:task',
+      resolve: (ref) => `/notes?open=${ref.id}`,
+    });
+    const container = await mount(
+      {
+        'anx.objects.list': () => ({
+          items: [
+            {
+              id: 't1',
+              type: 'generic:task',
+              label: 'Ship the thing',
+              appId: 'self',
+              providerId: 'self',
+            },
+          ],
+        }),
+      },
+      { onOpenUrl },
+    );
+    const row = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Ship the thing'),
+    );
+    expect(row).toBeTruthy();
+    await act(async () => {
+      row!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onOpenUrl).toHaveBeenCalledWith('/notes?open=t1');
   });
 
   it('turns an access failure into a grant action instead of an error', async () => {
@@ -114,6 +207,85 @@ describe('ChatHome', () => {
       },
     });
     expect(container.textContent).toContain('Grant access');
+  });
+
+  it('opens a recent file in the portal when no host viewer is wired', async () => {
+    const onOpenUrl = vi.fn();
+    const container = await mount(
+      {
+        'anx.file.list': () => ({
+          items: [
+            {
+              _id: 'f1',
+              originalName: 'report.pdf',
+              workspaceId: 'w1',
+              createdAt: '2026-01-02T00:00:00.000Z',
+            },
+          ],
+        }),
+        'anx.workspace.list.all': () => ({ workspaces: [{ id: 'w1', name: 'Engineering' }] }),
+        'anx.file.display-url': () => ({ url: 'https://files.example/report.pdf' }),
+      },
+      {
+        identity: { key: 'u1', userId: 'u1' },
+        portalBaseUrl: 'https://portal.example',
+        onOpenUrl,
+      },
+    );
+    const row = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('report.pdf'),
+    );
+    expect(row).toBeTruthy();
+    await act(async () => {
+      row!.click();
+      await Promise.resolve();
+    });
+    expect(onOpenUrl).toHaveBeenCalledWith(
+      'https://portal.example/user/storage/browser/w1?file=f1',
+    );
+  });
+
+  it('uses a registered file opener before the portal', async () => {
+    const open = vi.fn();
+    const onOpenUrl = vi.fn();
+    registerHomeFileOpenAction({ id: 'test-explorer', open });
+    const container = await mount(
+      {
+        'anx.file.list': () => ({
+          items: [
+            {
+              _id: 'f1',
+              originalName: 'report.pdf',
+              workspaceId: 'w1',
+              createdAt: '2026-01-02T00:00:00.000Z',
+            },
+          ],
+        }),
+        'anx.workspace.list.all': () => ({ workspaces: [{ id: 'w1', name: 'Engineering' }] }),
+        'anx.file.display-url': () => ({ url: 'https://files.example/report.pdf' }),
+      },
+      {
+        identity: { key: 'u1', userId: 'u1' },
+        portalBaseUrl: 'https://portal.example',
+        onOpenUrl,
+      },
+    );
+    const row = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('report.pdf'),
+    );
+    expect(row).toBeTruthy();
+    await act(async () => {
+      row!.click();
+      await Promise.resolve();
+    });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]?.[0]).toMatchObject({
+      id: 'f1',
+      workspaceId: 'w1',
+      source: 'workspace',
+      kind: 'file',
+    });
+    expect(onOpenUrl).not.toHaveBeenCalled();
   });
 
   it('renders the work tabs and notes variant', async () => {

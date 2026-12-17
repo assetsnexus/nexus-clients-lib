@@ -74,6 +74,77 @@ Applets should:
   errors become `permission` gaps;
 - put only display summaries in `data` (never agent context bodies or secrets).
 
+## Opening a file from Recent files
+
+The SDK does not assume a host has a storage explorer or a viewer. A host that
+does registers an opener; otherwise a click opens the file in the current
+region's Nexus portal storage browser. The portal origin is taken from
+`portalBaseUrl` when the host passes it, or derived from `regionBaseUrl`.
+
+```ts
+import {
+  registerHomeFileOpenAction,
+  homeFilePortalUrl,
+} from '@nexus/chat-home';
+
+// The host's own explorer/viewer. Lower priority runs first; return false from
+// `canOpen` when this opener does not handle the file.
+const off = registerHomeFileOpenAction({
+  id: 'my-app.storage',
+  priority: 10,
+  canOpen: (file) => Boolean(file.id),
+  open: (file) => myExplorer.open({ bucketId: file.workspaceId, fileId: file.id }),
+});
+
+// On unmount:
+off();
+```
+
+A consumer with no opener gets the portal deep link
+(`/user/storage/browser/<bucketId>?file=<fileId>`, `/b2b/...` for an org row),
+or `openPath` (`bfstorage://…`) as the last resort. Use `openHomeFile` directly
+when a custom surface needs the same decision:
+
+```ts
+import { openHomeFile } from '@nexus/chat-home';
+
+await openHomeFile(file, {
+  portalBaseUrl: config.portalOrigin,
+  onOpenUrl: (url) => window.open(url, '_blank', 'noopener'),
+});
+```
+
+`openHomeFile` returns `{ via: 'host' | 'action' | 'portal' | 'deep-link' |
+'unavailable' }` and never throws. Pass `events` (a `HomeFileOpenEventSink`) to
+receive `file.open`, `file.opened` and `file.open_failed`; the sink is shaped
+like `sessions.events`, so a host can forward the events to the SDK event bus.
+
+## Opening a Work object in your own app
+
+The Work applet reads `anx.objects.list`; a row may belong to Nexus or to an
+installed app. Register a resolver for the objects you own so a click opens your
+viewer instead of a generic deep link:
+
+```ts
+import { registerHomeObjectViewResolver, fillObjectViewPath } from '@nexus/chat-home';
+
+const off = registerHomeObjectViewResolver({
+  id: 'my-app.objects',
+  priority: 10,
+  canResolve: (ref) => ref.appId === MY_CLIENT_ID,
+  resolve: (ref) =>
+    ref.type === 'generic:task'
+      ? fillObjectViewPath('/notes?open={id}', ref.id)
+      : null,
+});
+```
+
+Declare the same path in the app manifest's `objectTypes[].view.path` so the
+route and the Nexus object declaration cannot drift. The resolver receives
+`{ id, type, kind, appId, providerId, source, label, edit, row }`; `row` is the
+mapped Work row, never a token or a note body. Work rows without a resolver and
+without a `deepLink` stay inert.
+
 ## Caching
 
 `writeCachedHomeApplet` stores `ok`/`empty` results under

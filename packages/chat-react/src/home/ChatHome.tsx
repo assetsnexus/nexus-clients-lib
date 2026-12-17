@@ -21,6 +21,10 @@ import {
   type HomeWidgetResult,
   type HomeWidgetReview,
   type HomeWidgetVariant,
+  type HomeFileOpenEventSink,
+  type HomeFileOpenMode,
+  openHomeFile,
+  resolveHomeObjectView,
   sendAsIdentityKey,
 } from '@nexus/chat-home';
 import { openContactThread } from '../utils/openContactFlow.js';
@@ -97,8 +101,20 @@ export type ChatHomeProps = {
   ) => Promise<unknown>;
   /** Region/gateway base URL for `/public-files/...` logos and avatars. */
   publicFilesBaseUrl?: string;
-  /** Portal origin for `/static/...` app assets. */
+  /** Portal origin for `/static/...` app assets and file deep links. */
   portalBaseUrl?: string;
+  /** Active region REST origin, used to derive the portal origin when absent. */
+  regionBaseUrl?: string;
+  /** This client's own Nexus OAuth client id; the Apps applet hides "Open" for it. */
+  selfClientId?: string;
+  /**
+   * How a Recent files row opens. `auto` (default) uses `onOpenFile`, then a
+   * registered `@nexus/chat-home` opener, then the Nexus portal. `host` only
+   * uses `onOpenFile`/`openPath`; `portal` only uses the portal.
+   */
+  fileOpenMode?: HomeFileOpenMode;
+  /** Optional sink for `file.open` / `file.opened` / `file.open_failed`. */
+  fileOpenEvents?: HomeFileOpenEventSink;
   /** User layout: widget order / hidden ids. */
   layout?: HomeLayoutConfig;
   /** Extra applets (the public name for a home widget). */
@@ -238,6 +254,10 @@ export function ChatHome({
   sendAs,
   publicFilesBaseUrl,
   portalBaseUrl,
+  regionBaseUrl,
+  selfClientId,
+  fileOpenMode = 'auto',
+  fileOpenEvents,
   layout,
   applets,
   widgets,
@@ -275,6 +295,14 @@ export function ChatHome({
   onOpenAgentRef.current = onOpenAgent;
   const onOpenFileRef = useRef(onOpenFile);
   onOpenFileRef.current = onOpenFile;
+  const portalBaseUrlRef = useRef(portalBaseUrl);
+  portalBaseUrlRef.current = portalBaseUrl;
+  const regionBaseUrlRef = useRef(regionBaseUrl ?? publicFilesBaseUrl);
+  regionBaseUrlRef.current = regionBaseUrl ?? publicFilesBaseUrl;
+  const fileOpenModeRef = useRef(fileOpenMode);
+  fileOpenModeRef.current = fileOpenMode;
+  const fileOpenEventsRef = useRef(fileOpenEvents);
+  fileOpenEventsRef.current = fileOpenEvents;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
   const onActionPerformedRef = useRef(onActionPerformed);
@@ -333,6 +361,7 @@ export function ChatHome({
       identities: stableIdentities,
       publicFilesBaseUrl,
       portalBaseUrl,
+      selfClientId,
       locale,
       t: label,
       openConversation: (agentId) => {
@@ -346,7 +375,19 @@ export function ChatHome({
           : client.send(command, payload),
       now: () => Date.now(),
     }),
-    [client, cache, local, stableIdentity, stableIdentities, publicFilesBaseUrl, portalBaseUrl, locale, label, chat],
+    [
+      client,
+      cache,
+      local,
+      stableIdentity,
+      stableIdentities,
+      publicFilesBaseUrl,
+      portalBaseUrl,
+      selfClientId,
+      locale,
+      label,
+      chat,
+    ],
   );
 
   const loadOne = useCallback(
@@ -412,11 +453,17 @@ export function ChatHome({
   );
 
   const openFile = useCallback((file: HomeFileRef) => {
-    if (onOpenFileRef.current) {
-      onOpenFileRef.current(file);
-      return;
-    }
-    if (file.openPath) onOpenUrlRef.current?.(file.openPath);
+    const hostOpenUrl = onOpenUrlRef.current;
+    void openHomeFile(file, {
+      mode: fileOpenModeRef.current,
+      onOpenFile: onOpenFileRef.current,
+      // Leave the sink undefined when the host has none, so `openHomeFile` can
+      // use its own `window.open` fallback instead of silently doing nothing.
+      onOpenUrl: hostOpenUrl ? (url) => hostOpenUrl(url) : undefined,
+      portalBaseUrl: portalBaseUrlRef.current,
+      regionBaseUrl: regionBaseUrlRef.current,
+      events: fileOpenEventsRef.current,
+    });
   }, []);
 
   const runAction = useCallback(
@@ -571,6 +618,7 @@ export function ChatHome({
                 state={state}
                 label={label}
                 locale={locale}
+                selfClientId={selfClientId}
                 openAgent={openAgent}
                 openFile={openFile}
                 onOpenConversation={(conversationId, agentId) => {
@@ -659,6 +707,7 @@ function HomeCardBody({
   state,
   label,
   locale,
+  selfClientId,
   openAgent,
   openFile,
   onOpenConversation,
@@ -677,6 +726,7 @@ function HomeCardBody({
   state: WidgetState | undefined;
   label: (key: string) => string;
   locale?: string;
+  selfClientId?: string;
   openAgent: (agentId: string) => void;
   openFile: (file: HomeFileRef) => void;
   onOpenConversation: (conversationId: string, agentId?: string) => void;
@@ -1012,9 +1062,14 @@ function HomeCardBody({
               : [];
             const firstAgentId = agents.length ? text(agents[0].id) : undefined;
             const homepage = text(item.homepageUrl);
-            const settings = text(item.settingsUrl);
-            // Prefer the portal settings page; fall back to the app's homepage.
-            const openUrl = settings || homepage;
+            const isSelf =
+              item.isSelf === true || Boolean(selfClientId && clientId === selfClientId);
+            // Only a public manifest homepage is an app URL. A portal settings
+            // page is not, and the current client's own entry has no useful
+            // "Open" action (it is already inside that app).
+            const hasPublicUrl = Boolean(homepage);
+            const openUrl = hasPublicUrl && !isSelf ? homepage : undefined;
+            const chatAgentId = hasPublicUrl ? firstAgentId : undefined;
             const logo = text(item.logoUrl);
             return (
               <li key={clientId} className="nexus-chat-home__app">
@@ -1038,11 +1093,11 @@ function HomeCardBody({
                   ) : null}
                 </div>
                 <div className="nexus-chat-home__app-actions">
-                  {firstAgentId ? (
+                  {chatAgentId ? (
                     <button
                       type="button"
                       className="nexus-chat__btn"
-                      onClick={() => openAgent(firstAgentId)}
+                      onClick={() => openAgent(chatAgentId)}
                     >
                       {label('home.apps.chat')}
                     </button>
@@ -1079,6 +1134,7 @@ function HomeCardBody({
   }
 
   const isRecentFiles = def.id === 'recent-files';
+  const isWork = def.id === 'work';
 
   return (
     <>
@@ -1128,6 +1184,39 @@ function HomeCardBody({
                 url,
                 downloadUrl: url,
                 openPath: text(item.openPath),
+                workspaceId: text(item.workspaceId) || undefined,
+                folderId: text(item.folderId) || undefined,
+                source,
+                sourceId: text(item.sourceId) || undefined,
+                sourceName: text(item.sourceName) || undefined,
+                kind: text(item.kind) === 'canvas' ? 'canvas' : 'file',
+                identityKey: text(item.identityKey) || undefined,
+                identityLabel: text(item.identityLabel) || undefined,
+                identityKind:
+                  text(item.identityKind) === 'org'
+                    ? 'org'
+                    : text(item.identityKind) === 'private'
+                      ? 'private'
+                      : undefined,
+              });
+              return;
+            }
+            if (isWork) {
+              // Let the owning app open its own object page. The resolver gets
+              // the object type/app id and the mapped row, so it can use the
+              // same view path it declares in its Nexus manifest.
+              void resolveHomeObjectView({
+                id,
+                type: text(item.type) || undefined,
+                kind: text(item.kind) || undefined,
+                appId: text(item.appId) || undefined,
+                providerId: text(item.providerId) || undefined,
+                source: text(item.source) || undefined,
+                label: title,
+                row: item,
+              }).then((url) => {
+                const target = url || deepLink;
+                if (target) onOpenUrl?.(target);
               });
               return;
             }
@@ -1139,7 +1228,7 @@ function HomeCardBody({
                 type="button"
                 className="nexus-chat-home__row-main"
                 onClick={onActivate}
-                disabled={!deepLink && !isRecentFiles}
+                disabled={!deepLink && !isRecentFiles && !isWork}
               >
                 <strong>{title}</strong>
                 {sourceLabel ? (

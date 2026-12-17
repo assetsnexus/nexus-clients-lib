@@ -19,6 +19,8 @@ export type HomeWorkVariant = 'tasks' | 'projects' | 'notes' | 'crm';
 export type HomeWorkItem = {
   id: string;
   kind: HomeWorkKind;
+  /** Object type slug from `anx.objects.list` (`generic:task`, …). */
+  type?: string;
   title: string;
   subtitle?: string;
   status?: string;
@@ -63,6 +65,7 @@ function taskOf(raw: unknown): HomeWorkItem | null {
   return {
     id,
     kind: 'task',
+    type: str(rec.type) ?? 'generic:task',
     title,
     subtitle: str(rec.description),
     status: str(rec.status),
@@ -85,6 +88,7 @@ function projectOf(raw: unknown): HomeWorkItem | null {
   return {
     id,
     kind: 'project',
+    type: str(rec.type) ?? 'generic:project',
     title,
     subtitle: str(rec.description),
     status: str(rec.status),
@@ -106,6 +110,7 @@ function noteOf(raw: unknown): HomeWorkItem | null {
   return {
     id,
     kind: 'note',
+    type: str(rec.type) ?? 'generic:note',
     title,
     subtitle: body ? body.slice(0, 160) : undefined,
     updatedAt: iso(rec.updatedAt),
@@ -128,6 +133,7 @@ function crmOf(raw: unknown): HomeWorkItem | null {
   return {
     id,
     kind: 'crm',
+    type: str(rec.type) ?? 'generic:crm_interaction',
     title,
     subtitle: leadTitle && leadTitle !== title ? leadTitle : content?.slice(0, 160),
     status: firstStr(rec.type, rec.direction),

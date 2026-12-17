@@ -17,6 +17,8 @@ export type ViewerFileRef = {
 
 export type LoadedPreview =
   | { kind: 'image'; objectUrl: string }
+  | { kind: 'audio'; objectUrl: string }
+  | { kind: 'video'; objectUrl: string }
   | { kind: 'text'; text: string }
   | { kind: 'markdown'; html: string }
   | { kind: 'html'; srcdoc: string }
@@ -79,6 +81,16 @@ export async function loadViewerPreview(
 
   if (kind === PREVIEW_KIND.IMAGE && url) {
     return { kind: 'image', objectUrl: url };
+  }
+
+  // Audio/video stream from the URL; do not buffer the whole file just to
+  // preview it. The native controls handle seeking and range requests.
+  if (kind === PREVIEW_KIND.AUDIO && url) {
+    return { kind: 'audio', objectUrl: url };
+  }
+
+  if (kind === PREVIEW_KIND.VIDEO && url) {
+    return { kind: 'video', objectUrl: url };
   }
 
   if (kind === PREVIEW_KIND.PDF && url) {

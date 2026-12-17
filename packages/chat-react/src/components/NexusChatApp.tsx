@@ -44,6 +44,7 @@ import {
   type HomeCache,
   type HomeIdentityRef,
   type HomeLayoutConfig,
+  type HomeFileOpenEventSink,
   type HomeLocalLoader,
   type HomePermissionGap,
   type HomeWidgetDefinition,
@@ -198,8 +199,24 @@ export type NexusChatAppProps = {
   homeLocal?: HomeLocalLoader;
   /** Region base URL for home widget assets; defaults to `createOptions.publicFilesBaseUrl`. */
   homePublicFilesBaseUrl?: string;
-  /** Portal origin for `/static/...` app assets. */
+  /** Active region REST origin; used to derive the portal origin for file links. */
+  homeRegionBaseUrl?: string;
+  /** Portal origin for `/static/...` app assets and file deep links. */
   homePortalBaseUrl?: string;
+  /**
+   * How a Recent files row opens.
+   *
+   * - `auto` (default): a host opener registered with
+   *   `registerHomeFileOpenAction` (for example a storage explorer), then the
+   *   Nexus portal storage browser. The built-in preview pane is not used.
+   * - `inline`: keep the built-in preview pane.
+   * - `portal`: always open the Nexus portal.
+   */
+  homeFileOpener?: 'auto' | 'inline' | 'portal';
+  /** Optional sink for `file.open` / `file.opened` / `file.open_failed`. */
+  homeFileEvents?: HomeFileOpenEventSink;
+  /** This client's own Nexus OAuth client id; the Apps applet hides "Open" for it. */
+  selfClientId?: string;
   /** Open the portal app browser from the Apps applet ("Install more"). */
   onHomeOpenApps?: () => void;
   /** OS/browser notification rail state (not chat activity). */
@@ -497,7 +514,11 @@ export function NexusChatApp({
   homeLocal,
   homeCache,
   homePublicFilesBaseUrl,
+  homeRegionBaseUrl,
   homePortalBaseUrl,
+  homeFileOpener = 'auto',
+  homeFileEvents,
+  selfClientId,
   onHomeOpenApps,
   notificationsEnabled,
   onToggleNotifications,
@@ -2884,6 +2905,15 @@ export function NexusChatApp({
                   homePublicFilesBaseUrl ?? createOptions?.publicFilesBaseUrl ?? undefined
                 }
                 portalBaseUrl={homePortalBaseUrl}
+                regionBaseUrl={
+                  homeRegionBaseUrl ??
+                  homePublicFilesBaseUrl ??
+                  createOptions?.publicFilesBaseUrl ??
+                  undefined
+                }
+                fileOpenMode={homeFileOpener === 'inline' ? 'host' : homeFileOpener}
+                fileOpenEvents={homeFileEvents}
+                selfClientId={selfClientId}
                 notificationsEnabled={notificationsEnabled}
                 onToggleNotifications={onToggleNotifications}
                 onConfigureNotifications={onConfigureNotifications}
@@ -2893,7 +2923,7 @@ export function NexusChatApp({
                 local={homeLocal}
                 locale={locale}
                 onOpenUrl={onHomeOpenUrl}
-                onOpenFile={openFile}
+                onOpenFile={homeFileOpener === 'inline' ? openFile : undefined}
                 onOpenConversation={openHomeConversation}
                 onOpenWorkspace={openHomeWorkspace}
                 onOpenApps={onHomeOpenApps}

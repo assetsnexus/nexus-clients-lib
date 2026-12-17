@@ -14,6 +14,8 @@ export * from './widgets/work.js';
 export * from './widgets/workspaces.js';
 export * from './widgets/recent-files.js';
 export * from './widgets/action-inbox.js';
+export * from './file-open.js';
+export * from './object-view.js';
 
 /* Applet-named aliases — the public name for a home card. */
 export {

@@ -4,6 +4,8 @@ export const PREVIEW_KIND = Object.freeze({
   HTML: 'html',
   PDF: 'pdf',
   IMAGE: 'image',
+  AUDIO: 'audio',
+  VIDEO: 'video',
   OFFICE_WORD: 'office-word',
   OFFICE_SHEET: 'office-sheet',
   OFFICE_SLIDE: 'office-slide',
@@ -13,6 +15,8 @@ export const PREVIEW_KIND = Object.freeze({
 export type PreviewKind = (typeof PREVIEW_KIND)[keyof typeof PREVIEW_KIND];
 
 const IMAGE_RE = /^image\//;
+const AUDIO_RE = /^audio\//;
+const VIDEO_RE = /^video\//;
 const PDF_RE = /^application\/pdf$/;
 const HTML_RE = /^(text\/html|application\/xhtml\+xml)$/;
 const MARKDOWN_RE = /^(text\/markdown|text\/x-markdown)$/;
@@ -44,6 +48,14 @@ export function detectPreviewKind(contentType: string | null | undefined, name: 
 
   if (IMAGE_RE.test(ct) || /\.(png|jpe?g|gif|webp|svg|bmp|tiff?)$/i.test(fileName)) {
     return PREVIEW_KIND.IMAGE;
+  }
+  // Media first: `audio/webm` is audio even though the extension is shared with
+  // video, and a `.wav`/`.mp4` with no content type must still open a player.
+  if (AUDIO_RE.test(ct) || /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|weba)$/i.test(fileName)) {
+    return PREVIEW_KIND.AUDIO;
+  }
+  if (VIDEO_RE.test(ct) || /\.(mp4|m4v|mov|webm|ogv|mkv|avi|wmv)$/i.test(fileName)) {
+    return PREVIEW_KIND.VIDEO;
   }
   if (PDF_RE.test(ct) || /\.pdf$/i.test(fileName)) return PREVIEW_KIND.PDF;
   if (HTML_RE.test(ct) || /\.html?$/i.test(fileName)) return PREVIEW_KIND.HTML;

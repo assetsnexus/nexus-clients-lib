@@ -273,6 +273,12 @@ export {
   HTML_VIEWER_CSP,
 } from './viewer/file-preview-sanitize.js';
 export { detectPreviewKind, PREVIEW_KIND } from './viewer/preview-kind.js';
+export {
+  loadViewerPreview,
+  type LoadedPreview,
+  type ViewerFileRef,
+} from './viewer/load-preview.js';
+export { loadViewerPreviewDefault } from './viewer/load-preview-default.js';
 export { contextUsagePercent, formatContextTokensLabel } from './utils/context-percent.js';
 export { UsageBars } from './chrome/UsageBars.js';
 export {
