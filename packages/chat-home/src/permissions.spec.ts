@@ -110,3 +110,23 @@ describe('grantScopeForCommand', () => {
     expect(grantScopeForCommand(undefined)).toBeUndefined();
   });
 });
+
+describe('grant gap copy', () => {
+  it('never shows the raw code above the Grant-access button', () => {
+    const gap = normalizePermissionGap(
+      new HomeCommandError({ message: 'COMMAND_NOT_ALLOWED', code: 'COMMAND_NOT_ALLOWED', status: 403 }),
+      'anx.tasks.list',
+    );
+    expect(gap?.kind).toBe('grant');
+    expect(gap?.message).not.toContain('COMMAND_NOT_ALLOWED');
+    expect(gap?.message).toBe('This app needs access to show this.');
+  });
+
+  it('tells the person to sign in when there is no Nexus grant', () => {
+    const gap = normalizePermissionGap(
+      new HomeCommandError({ message: 'No Nexus grant', code: 'NO_NEXUS_GRANT' }),
+      'anx.notification.list',
+    );
+    expect(gap?.message).toBe('Sign in with Nexus to see this.');
+  });
+});

@@ -44,6 +44,7 @@ import {
   type HomeCache,
   type HomeIdentityRef,
   type HomeLayoutConfig,
+  type HomeLocalLoader,
   type HomePermissionGap,
   type HomeWidgetDefinition,
 } from '@nexus/chat-home';
@@ -190,6 +191,11 @@ export type NexusChatAppProps = {
   homeWidgets?: HomeWidgetDefinition[];
   /** Shared durable cache for home payloads; defaults to the chat cache. */
   homeCache?: HomeCache;
+  /**
+   * The app's own data for a home widget (dual rail). When the Nexus rail is
+   * denied but this answers, the widget still shows the app's rows.
+   */
+  homeLocal?: HomeLocalLoader;
   /** Region base URL for home widget assets; defaults to `createOptions.publicFilesBaseUrl`. */
   homePublicFilesBaseUrl?: string;
   /** Portal origin for `/static/...` app assets. */
@@ -488,6 +494,7 @@ export function NexusChatApp({
   homeLayout,
   homeApplets,
   homeWidgets,
+  homeLocal,
   homeCache,
   homePublicFilesBaseUrl,
   homePortalBaseUrl,
@@ -2883,6 +2890,7 @@ export function NexusChatApp({
                 layout={homeLayout}
                 applets={homeApplets}
                 widgets={homeWidgets}
+                local={homeLocal}
                 locale={locale}
                 onOpenUrl={onHomeOpenUrl}
                 onOpenFile={openFile}

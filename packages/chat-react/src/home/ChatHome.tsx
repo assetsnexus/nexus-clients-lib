@@ -13,6 +13,7 @@ import {
   type HomeIdentity,
   type HomeIdentityRef,
   type HomeLayoutConfig,
+  type HomeLocalLoader,
   type HomePermissionGap,
   type HomeWidgetContext,
   type HomeWidgetDefinition,
@@ -81,6 +82,11 @@ export type ChatHomeProps = {
   client: CommandClient;
   identity: HomeIdentity;
   cache: HomeCache;
+  /**
+   * The app's own data for a widget (dual rail). When the Nexus rail is denied
+   * but this answers, the widget still shows the app's rows.
+   */
+  local?: HomeLocalLoader;
   /** Every identity the client manages (private + org memberships). */
   identities?: HomeIdentityRef[];
   /** Send a command as one of `identities`. */
@@ -222,6 +228,7 @@ export function ChatHome({
   client,
   identity,
   cache,
+  local,
   identities,
   sendAs,
   publicFilesBaseUrl,
@@ -316,6 +323,7 @@ export function ChatHome({
     () => ({
       command: { send: (command, payload) => client.send(command, payload) },
       cache,
+      local,
       identity: stableIdentity,
       identities: stableIdentities,
       publicFilesBaseUrl,
@@ -333,7 +341,7 @@ export function ChatHome({
           : client.send(command, payload),
       now: () => Date.now(),
     }),
-    [client, cache, stableIdentity, stableIdentities, publicFilesBaseUrl, portalBaseUrl, locale, label, chat],
+    [client, cache, local, stableIdentity, stableIdentities, publicFilesBaseUrl, portalBaseUrl, locale, label, chat],
   );
 
   const loadOne = useCallback(

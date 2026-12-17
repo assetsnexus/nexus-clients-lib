@@ -132,3 +132,85 @@ describe('loadHomeWidget', () => {
     expect((await readCachedHomeWidget(cache, key))?.data).toEqual(['new']);
   });
 });
+
+describe('dual rail (app data + Nexus data)', () => {
+  function def(load: HomeWidgetDefinition['load']): HomeWidgetDefinition {
+    return { id: 'notifications', titleKey: 'home.notifications.title', load };
+  }
+
+  it('still shows the app rows when the Nexus rail is denied', async () => {
+    const local = async () => ({
+      status: 'ok' as const,
+      data: [{ id: 'app-1', title: 'Local' }],
+      total: 1,
+    });
+    const widget = def(async () => {
+      throw new HomeCommandError({ message: 'COMMAND_NOT_ALLOWED', code: 'COMMAND_NOT_ALLOWED', status: 403 });
+    });
+
+    const out = await runHomeWidget(widget, { ...ctx(), local });
+
+    expect(out.status).toBe('ok');
+    expect(out.data).toEqual([{ id: 'app-1', title: 'Local' }]);
+    expect(out.partial).toBe(true);
+    expect(out.providerGaps?.[0]?.provider).toBe('nexus');
+    expect(out.providerGaps?.[0]?.gap.kind).toBe('grant');
+  });
+
+  it('merges both rails and dedupes by id (Nexus wins)', async () => {
+    const local = async () => ({
+      status: 'ok' as const,
+      data: [
+        { id: 'shared', title: 'Local copy' },
+        { id: 'app-1', title: 'Local only' },
+      ],
+      stats: [{ id: 'unread', labelKey: 'home.notifications.unread', value: 1 }],
+      total: 2,
+    });
+    const widget = def(async () => ({
+      status: 'ok' as const,
+      data: [
+        { id: 'shared', title: 'Nexus copy' },
+        { id: 'nexus-1', title: 'Nexus only' },
+      ],
+      stats: [{ id: 'unread', labelKey: 'home.notifications.unread', value: 2 }],
+      total: 2,
+    }));
+
+    const out = await runHomeWidget(widget, { ...ctx(), local });
+
+    expect(out.status).toBe('ok');
+    expect(out.data).toEqual([
+      { id: 'shared', title: 'Nexus copy' },
+      { id: 'nexus-1', title: 'Nexus only' },
+      { id: 'app-1', title: 'Local only' },
+    ]);
+    expect(out.stats?.find((s) => s.id === 'unread')?.value).toBe(3);
+    expect(out.total).toBe(4);
+  });
+
+  it('shows the grant prompt when Nexus is denied and there is no local data', async () => {
+    const widget = def(async () => {
+      throw new HomeCommandError({ message: 'COMMAND_NOT_ALLOWED', code: 'COMMAND_NOT_ALLOWED', status: 403 });
+    });
+
+    const out = await runHomeWidget(widget, { ...ctx(), local: async () => null });
+
+    expect(out.status).toBe('permission');
+    expect(out.gap?.kind).toBe('grant');
+  });
+
+  it('ignores a local loader that throws', async () => {
+    const widget = def(async () => ({ status: 'ok' as const, data: [{ id: 'n1' }] }));
+
+    const out = await runHomeWidget(widget, {
+      ...ctx(),
+      local: async () => {
+        throw new Error('local store down');
+      },
+    });
+
+    expect(out.status).toBe('ok');
+    expect(out.data).toEqual([{ id: 'n1' }]);
+  });
+});

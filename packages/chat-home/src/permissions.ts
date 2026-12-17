@@ -27,6 +27,22 @@ const GRANT_CODES = new Set([
 const ORG_CODES = new Set(['ORG_MEMBERSHIP_REQUIRED', 'ORG_ACCESS_REQUIRED', 'TENANT_REQUIRED']);
 
 /**
+ * Human copy for a grant gap. The raw region/BFF code is never shown above the
+ * Grant-access button; the code stays on `error.code` for telemetry.
+ */
+const GRANT_MESSAGES: Record<string, string> = {
+  COMMAND_NOT_ALLOWED: 'This app needs access to show this.',
+  APP_COMMAND_FORBIDDEN: 'This app needs access to show this.',
+  APP_ACCESS_FORBIDDEN: 'This app needs access to show this.',
+  NO_NEXUS_GRANT: 'Sign in with Nexus to see this.',
+  NEEDS_NEXUS_LOGIN: 'Sign in with Nexus to see this.',
+};
+
+function grantMessage(code: string, fallback: string): string {
+  return GRANT_MESSAGES[code] ?? fallback;
+}
+
+/**
  * Capability set a command belongs to, matching the region's consent groups.
  * Lets a host build a targeted grant request ("this widget needs `work`")
  * instead of asking for every scope again. Unknown commands return `undefined`
@@ -135,7 +151,7 @@ export function normalizePermissionGap(
   ) {
     return {
       kind: 'grant',
-      message: err.message,
+      message: grantMessage(code, err.message),
       command,
       elevation: err.elevation ?? err.dataAccessApproval,
     };
@@ -149,7 +165,7 @@ export function normalizePermissionGap(
     return { kind: 'org_access', message: err.message };
   }
 
-  return { kind: 'grant', message: err.message, command, elevation: err.elevation };
+  return { kind: 'grant', message: grantMessage(code, err.message), command, elevation: err.elevation };
 }
 
 export function errorMessage(error: unknown): string {

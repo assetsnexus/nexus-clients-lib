@@ -32,6 +32,10 @@ export type HomeWorkItem = {
   /** Object-rail provenance: which provider/app the row came from. */
   source?: string;
   providerId?: string;
+  /** Nexus app (or integration) that owns the row; drives the app icon. */
+  appId?: string;
+  /** Org/sphere the row belongs to; drives the owner logo. */
+  orgId?: string;
 };
 
 export const WORK_VARIANTS = [
@@ -68,6 +72,8 @@ function taskOf(raw: unknown): HomeWorkItem | null {
     deepLink: deepLinkOf(rec),
     source: str(rec.source),
     providerId: str(rec.providerId),
+    appId: firstStr(rec.appId, rec.oauthClientId, rec.originClientId, rec.clientId, asRecord(rec.source).appId),
+    orgId: firstStr(rec.orgId, rec.sourceOrgId, asRecord(rec.source).orgId),
   };
 }
 
@@ -86,6 +92,8 @@ function projectOf(raw: unknown): HomeWorkItem | null {
     deepLink: deepLinkOf(rec),
     source: str(rec.source),
     providerId: str(rec.providerId),
+    appId: firstStr(rec.appId, rec.oauthClientId, rec.originClientId, rec.clientId, asRecord(rec.source).appId),
+    orgId: firstStr(rec.orgId, rec.sourceOrgId, asRecord(rec.source).orgId),
   };
 }
 
@@ -104,6 +112,8 @@ function noteOf(raw: unknown): HomeWorkItem | null {
     deepLink: deepLinkOf(rec),
     source: str(rec.source),
     providerId: str(rec.providerId),
+    appId: firstStr(rec.appId, rec.oauthClientId, rec.originClientId, rec.clientId, asRecord(rec.source).appId),
+    orgId: firstStr(rec.orgId, rec.sourceOrgId, asRecord(rec.source).orgId),
   };
 }
 
@@ -123,6 +133,8 @@ function crmOf(raw: unknown): HomeWorkItem | null {
     status: firstStr(rec.type, rec.direction),
     updatedAt: iso(rec.createdAt),
     deepLink: deepLinkOf(rec),
+    appId: firstStr(rec.appId, rec.oauthClientId, rec.originClientId, rec.clientId, asRecord(rec.source).appId),
+    orgId: firstStr(rec.orgId, rec.sourceOrgId, asRecord(rec.source).orgId),
   };
 }
 

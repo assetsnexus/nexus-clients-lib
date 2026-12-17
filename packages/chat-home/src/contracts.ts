@@ -46,8 +46,27 @@ export type HomeIdentityRef = {
   avatarUrl?: string;
 };
 
+/**
+ * Host-provided local data for a widget — the app's **own** rows, as opposed to
+ * the Nexus rail. The SDK runs it alongside the widget's Nexus loader and
+ * merges the two. When the Nexus rail is denied but the local rail answers, the
+ * widget still renders the local rows (`partial: true` + a `providerGaps`
+ * entry), so an app's own notifications/tasks/notes are never hidden by a
+ * missing Nexus grant. Return `null` when the host has no local source for the
+ * widget.
+ */
+export type HomeLocalLoader = (
+  widgetId: string,
+  opts?: { variant?: string },
+) => Promise<HomeWidgetLoadResult | null> | HomeWidgetLoadResult | null;
+
 export type HomeWidgetContext = {
   command: HomeCommandClient;
+  /**
+   * The app's own data for a widget (dual rail). Optional: a host with no local
+   * store leaves it unset and the widget is Nexus-only.
+   */
+  local?: HomeLocalLoader;
   cache: HomeCache;
   identity: HomeIdentity;
   /**

@@ -102,11 +102,11 @@ function toItem(raw: unknown): HomeNotificationItem | null {
     attention: notificationNeedsAttention(priority, rec.urgent === true),
     sourceLabel: firstStr(rec.sourceLabel, source.label, source.name),
     sourceKind: firstStr(rec.sourceKind, source.kind),
-    sourceOrgId: firstStr(source.orgId, rec.sourceOrgId),
+    sourceOrgId: firstStr(source.orgId, rec.sourceOrgId, rec.recipientOrgId, rec.orgId),
     avatarUrl: firstStr(rec.avatarUrl, source.avatarUrl, asRecord(rec.data).avatarUrl),
     tags: tagsOf(rec),
     deepLink: deepLinkOf(rec),
-    appId: firstStr(rec.oauthClientId, source.oauthClientId, source.clientId),
+    appId: firstStr(rec.appId, rec.oauthClientId, source.appId, source.oauthClientId, source.clientId),
     actionCount: actions.length || undefined,
   };
 }
