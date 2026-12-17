@@ -2397,7 +2397,7 @@ export function NexusChatApp({
         >
           <div className="nexus-chat__column-bar">
             <span />
-            <ContextCostMeters panel={panel} chat={chat} conversationId={conversationId} />
+            <ContextCostMeters panel={panel} chat={chat} conversationId={conversationId} voiceCostMinor={voiceCostMinor} voiceCostCurrency={voiceCostCurrency} />
           </div>
           <NexusConnectGate auth={nexusAuth} />
         </div>
@@ -2424,7 +2424,7 @@ export function NexusChatApp({
           ) : (
             <span />
           )}
-          <ContextCostMeters panel={panel} chat={chat} conversationId={conversationId} />
+          <ContextCostMeters panel={panel} chat={chat} conversationId={conversationId} voiceCostMinor={voiceCostMinor} voiceCostCurrency={voiceCostCurrency} />
         </div>
         {pastDrawer}
         <div className="nexus-chat__column-thread">

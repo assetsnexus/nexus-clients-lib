@@ -4,14 +4,20 @@ import { usageBarModel } from '@nexus/chat-core';
 import { contextDonutModel } from './context-donut.js';
 import { ContextDonut } from './ContextDonut.js';
 import { UsageBars } from './UsageBars.js';
+import { formatMinor } from '../components/SpendChip.js';
 
 /** Context + cache-hit dual bar (opens the usage pie), for the column header. */
 export function ContextCostMeters({
   panel,
   chat,
   conversationId,
+  voiceCostMinor = null,
+  voiceCostCurrency = null,
 }: {
   panel: PanelState | null;
+  /** TTS/STT spend for the open conversation (host voice ledger), merged into the cost. */
+  voiceCostMinor?: number | null;
+  voiceCostCurrency?: string | null;
   /** Chat controller, so the dialog can compact the conversation (portal parity). */
   chat?: NexusChat | null;
   /**
@@ -33,6 +39,14 @@ export function ContextCostMeters({
     maxContextTokens: usage?.maxContextTokens,
   });
   const bars = usageBarModel(usage);
+  // Conversation cost (LLM + speech) in the column header. The inference sends
+  // `displayCostMinor`/`costCents`; `creditsChargedCents` is the prepaid-credit
+  // fallback. Without this the column layout never showed the cost at all.
+  const costMinor =
+    (usage?.displayCostMinor ?? usage?.costCents ?? usage?.creditsChargedCents ?? 0) +
+    (voiceCostMinor ?? 0);
+  const costLabel =
+    costMinor > 0 ? formatMinor(costMinor, usage?.displayCurrency ?? voiceCostCurrency ?? null) : null;
 
   const compact = () => {
     if (!convId || !chat) return;
@@ -56,6 +70,11 @@ export function ContextCostMeters({
       >
         <UsageBars usage={usage} compact />
       </button>
+      {costLabel ? (
+        <span className="nexus-chat__meter nexus-chat__meter--cost" title="Conversation cost (LLM + speech)">
+          {costLabel}
+        </span>
+      ) : null}
       {open ? (
         <div className="nexus-chat__sheet-backdrop" onClick={() => setOpen(false)} role="presentation">
           <div

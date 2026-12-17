@@ -598,6 +598,18 @@ export {
   type SpeechChunkingConfig,
 } from './voice/speech-chunker.js';
 export { lastSentenceBoundary } from './voice/streaming-speech.js';
+export {
+  ClientPreferences,
+  browserPreferences,
+  memoryStorage,
+  CLIENT_PREFERENCE_KEYS,
+  STT_MODEL_PREFERENCE,
+  TTS_MODEL_PREFERENCE,
+  TTS_VOICE_PREFERENCE,
+  type PreferenceStorage,
+  type PreferenceDefinition,
+  type PreferenceListener,
+} from './preferences/client-preferences.js';
 export { formatTurnSenderLine, formatTurnTime } from './turn-meta.js';
 export {
   INITIAL_COMPANION_STATE,
@@ -6820,3 +6832,17 @@ export function assertAiDisclosureAlwaysOn(state: ChatState): void {
 }
 
 export * from './rooms/room-crypto.js';
+
+export {
+  PRESENCE_GREETING_DEFAULTS,
+  PRESENCE_GREETING_MAX_CONVERSATIONS,
+  PRESENCE_GREETING_MAX_PER_DAY_MAX,
+  PRESENCE_GREETING_MAX_PER_DAY_MIN,
+  PRESENCE_GREETING_MIN_GAP_HOURS_MAX,
+  PRESENCE_GREETING_MIN_GAP_HOURS_MIN,
+  normalizePresenceGreeting,
+  patchPresenceGreeting,
+  presenceGreetingOrDefaults,
+  presenceGreetingSummary,
+} from './agent-settings/presence-greeting.js';
+export type { PresenceGreetingSettings } from './agent-settings/presence-greeting.js';
