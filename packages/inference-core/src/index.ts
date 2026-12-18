@@ -1255,7 +1255,11 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
           ...(params ?? {}),
         },
         fetchImpl,
-        { requireE2E: (req as ChatRequest).e2eOnly === true },
+        {
+          requireE2E:
+            (req as ChatRequest).e2eOnly === true ||
+            (req as ChatRequest).compliance?.confidentialComputing?.network === true,
+        },
       );
       if (e2e) return e2e;
     }
@@ -1271,7 +1275,11 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
           ...(params ?? {}),
         },
         fetchImpl,
-        { requireE2E: emb.e2eOnly === true, endpoint: 'embeddings' },
+        {
+          requireE2E:
+            emb.e2eOnly === true || emb.compliance?.confidentialComputing?.network === true,
+          endpoint: 'embeddings',
+        },
       );
       if (e2e) return e2e;
     }
