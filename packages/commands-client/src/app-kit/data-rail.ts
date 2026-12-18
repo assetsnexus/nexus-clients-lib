@@ -36,6 +36,8 @@ export interface ObjectTypeRegistration {
   handling?: 'index' | 'store';
   fields?: Record<string, FieldSpec>;
   operations?: Record<string, string | { toolset: string; op: string }>;
+  /** Per-object view/edit hint, relative to the app's public base URL. */
+  view?: { path: string; editPath?: string };
 }
 
 export interface SignalRegistration {
@@ -121,6 +123,10 @@ export interface DataRail {
   ): Promise<{ items: Record<string, unknown>[]; gaps?: unknown[] }>;
   debugStats(): Record<DropReason, number>;
   debugEnabled(): boolean;
+  /** True when the app cannot edit this type (no create/update operation). */
+  isReadOnly(slug: string): boolean;
+  /** The source app's page for one object, or null when it declares no view. */
+  viewUrl(slug: string, id: string, baseUrl?: string): string | null;
 }
 
 const DROP_REASONS: readonly DropReason[] = [
@@ -346,6 +352,22 @@ export function createDataRail(config: DataRailConfig, logger?: DataRailLogger):
     return { items, gaps: (raw as { gaps?: unknown[] })?.gaps };
   }
 
+  function isReadOnly(slug: string): boolean {
+    const type = bySlug.get(slug);
+    if (!type) return true;
+    return !type.operations?.create && !type.operations?.update;
+  }
+
+  function viewUrl(slug: string, id: string, baseUrl?: string): string | null {
+    const type = bySlug.get(slug);
+    const path = type?.view?.path;
+    if (!path) return null;
+    const resolved = path.replace(/\{id\}/g, encodeURIComponent(id));
+    if (!baseUrl) return resolved;
+    const base = baseUrl.replace(/\/$/, '');
+    return `${base}${resolved.startsWith('/') ? '' : '/'}${resolved}`;
+  }
+
   const cache = new Map<string, { at: number; value: ResolvedRef }>();
 
   return {
@@ -359,6 +381,8 @@ export function createDataRail(config: DataRailConfig, logger?: DataRailLogger):
     query,
     debugStats: () => ({ ...drops }),
     debugEnabled: () => debug,
+    isReadOnly,
+    viewUrl,
   };
 }
 

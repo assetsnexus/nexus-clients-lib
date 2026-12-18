@@ -193,3 +193,86 @@ describe('createSignalReceiver', () => {
     expect(handler).toHaveBeenCalledOnce();
   });
 });
+
+
+describe('createDataRail — view and read-only', () => {
+  it('isReadOnly is true without create/update operations', () => {
+    expect(rail.isReadOnly('generic:task')).toBe(true);
+    expect(rail.isReadOnly('unknown:type')).toBe(true);
+  });
+
+  it('isReadOnly is false when create/update are declared', () => {
+    const r = createDataRail({
+      packageName: '@acme/work',
+      objects: [
+        { slug: 'generic:task', label: 'Task', direction: 'both', operations: { update: { toolset: 'x', op: 'updateTask' } } },
+      ],
+    });
+    expect(r.isReadOnly('generic:task')).toBe(false);
+  });
+
+  it('viewUrl joins the base URL and replaces {id}', () => {
+    const r = createDataRail({
+      packageName: '@acme/work',
+      objects: [{ slug: 'generic:task', label: 'Task', direction: 'both', view: { path: '/notes?open={id}' } }],
+    });
+    expect(r.viewUrl('generic:task', 't1', 'https://app.example')).toBe('https://app.example/notes?open=t1');
+    expect(r.viewUrl('generic:task', 't1')).toBe('/notes?open=t1');
+    expect(r.viewUrl('generic:note', 'n1')).toBeNull();
+  });
+});
+
+
+describe('createDataRail — E2E mapping (Nexus task -> app model)', () => {
+  const appRail = createDataRail({
+    packageName: '@xchange/xcamp',
+    objects: [
+      {
+        slug: 'generic:task',
+        label: 'Task',
+        direction: 'both',
+        handling: 'store',
+        fields: {
+          title: 'title',
+          body: 'body_markdown',
+          status: 'status',
+          due: 'end_date',
+          blockedBy: { ref: 'generic:task', field: 'blocked_by_ids', many: true },
+          project: { ref: 'generic:project', field: 'project_id' },
+        },
+        view: { path: '/notes?open={id}' },
+      },
+    ],
+  });
+
+  it('maps a Nexus-owned task into the app model with no field loss', () => {
+    const nexusTask = {
+      id: 't1',
+      title: 'Nexus task',
+      body: 'body',
+      status: 'open',
+      due: '2026-01-01',
+      refs: {
+        blockedBy: [{ ref: 'generic:task', id: 't2' }],
+        project: { ref: 'generic:project', id: 'p1' },
+      },
+      providerId: 'native',
+      origin: { kind: 'nexus' },
+    };
+    const mapped = appRail.fromNexus('generic:task', nexusTask);
+    expect(mapped).toMatchObject({
+      id: 't1',
+      title: 'Nexus task',
+      body_markdown: 'body',
+      status: 'open',
+      end_date: '2026-01-01',
+      blocked_by_ids: ['t2'],
+      project_id: 'p1',
+    });
+  });
+
+  it('is read-only and exposes a view URL for an out-only provider', () => {
+    expect(appRail.isReadOnly('generic:task')).toBe(true);
+    expect(appRail.viewUrl('generic:task', 't1', 'https://app.example')).toBe('https://app.example/notes?open=t1');
+  });
+});
