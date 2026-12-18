@@ -40,6 +40,21 @@ export type AppObjectOperation = string | { toolset: string; op: string };
 /** A field is a native column name or a cross-ref to another slug object. */
 export type AppObjectFieldSpec = string | { ref: string; field: string; many?: boolean };
 
+export type AppObjectFilterMode = 'all' | 'allowlist' | 'blocklist';
+export type AppObjectFilterConfigurable = 'fixed' | 'installation' | 'asset';
+
+/** Who may receive an app's objects (`exposure`) or whose it accepts (`sources`). */
+export interface AppObjectFilter {
+  mode: AppObjectFilterMode;
+  apps?: string[];
+  configurable?: AppObjectFilterConfigurable;
+}
+
+export interface AppObjectPolicy {
+  exposure?: AppObjectFilter;
+  sources?: AppObjectFilter;
+}
+
 export interface AppObjectType {
   slug: string;
   label: string;
@@ -47,6 +62,8 @@ export interface AppObjectType {
   direction?: 'in' | 'out' | 'both';
   handling?: 'index' | 'store';
   fields?: Record<string, AppObjectFieldSpec>;
+  exposure?: AppObjectFilter;
+  sources?: AppObjectFilter;
   operations?: {
     list?: AppObjectOperation;
     get?: AppObjectOperation;
@@ -90,6 +107,7 @@ export interface AppManifest {
   version: string;
   objectTypes?: AppObjectType[];
   signals?: AppSignal[] | AppSignals;
+  objectPolicy?: AppObjectPolicy;
   capabilities?: AppCapability[];
   toolExposure?: AppToolExposure;
   nativeToolPolicy?: AppNativeToolPolicy;
