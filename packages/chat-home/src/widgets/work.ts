@@ -163,7 +163,7 @@ const NATIVE_COMMAND: Record<ObjectVariant, string> = {
 
 /**
  * Prefer the generic object rail so tasks/projects/notes from installed apps
- * (xcamp, DIY Nexus, …) appear alongside Nexus-native rows. Fall back to the
+ * (partner apps, DIY Nexus, …) appear alongside Nexus-native rows. Fall back to the
  * native command when the region does not serve `anx.objects.list` yet.
  */
 async function loadWorkRows(

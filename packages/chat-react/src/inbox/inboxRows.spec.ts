@@ -147,12 +147,12 @@ describe('inbox rows', () => {
         conversationId: '923a3904-f9a2-46e8-8883-a1a3feef7d49',
         title: null,
         agentId: 'ag-1',
-        agentName: 'Xcamp',
+        agentName: 'Acme',
         lastMessagePreview: 'What would you like to do?',
       },
       { key: 'u:private', label: 'Personal', logo: null },
     )!;
-    expect(row.title).toBe('Xcamp');
+    expect(row.title).toBe('Acme');
     expect(row.title).not.toBe('Conversation');
     expect(row.summary).toBe('What would you like to do?');
   });
@@ -175,13 +175,13 @@ describe('inbox rows', () => {
 
   it('prefers the loaded contact avatar and derives initials from the agent name', () => {
     const view = conversationRowView(
-      { conversationId: 'c1', title: 'Quick Ping', agentName: 'Xcamp', virtualEmployeeId: 've-1' },
+      { conversationId: 'c1', title: 'Quick Ping', agentName: 'Acme', virtualEmployeeId: 've-1' },
       [{ id: 've-1', virtualEmployeeId: 've-1', avatarUrl: 'https://cdn.example/contact.png' }],
     );
     expect(view.avatarUrl).toBe('https://cdn.example/contact.png');
     // Portal parity: a renamed thread keeps the agent's initials, not the title's.
-    expect(view.avatarName).toBe('Xcamp');
-    expect(conversationInitials(view.avatarName)).toBe('XC');
+    expect(view.avatarName).toBe('Acme');
+    expect(conversationInitials(view.avatarName)).toBe('AC');
     expect(conversationInitials('Ada Lovelace')).toBe('AL');
     expect(conversationInitials('')).toBe('?');
   });
@@ -193,13 +193,13 @@ describe('inbox rows', () => {
           conversationId: 'c1',
           displayTitle: 'Support thread',
           title: 'Old title',
-          agentName: 'Xcamp',
+          agentName: 'Acme',
         }).title,
       ).toBe('Support thread');
     });
 
     it('uses the stored title when there is no displayTitle', () => {
-      expect(conversationRowView({ conversationId: 'c2', title: 'Project kickoff', agentName: 'Xcamp' }).title).toBe(
+      expect(conversationRowView({ conversationId: 'c2', title: 'Project kickoff', agentName: 'Acme' }).title).toBe(
         'Project kickoff',
       );
     });

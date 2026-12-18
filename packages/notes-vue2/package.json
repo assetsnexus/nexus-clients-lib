@@ -1,0 +1,36 @@
+{
+  "name": "@nexus/notes-vue2",
+  "version": "0.1.0",
+  "description": "Vue 2.7 note editor drawer and floating window for Nexus portals",
+  "license": "UNLICENSED",
+  "publishConfig": { "access": "public" },
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    },
+    "./style.css": "./dist/style.css"
+  },
+  "files": ["dist", "README.md"],
+  "scripts": {
+    "build": "vite build && node ./scripts/write-dts.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "@nexus/notes-core": "*",
+    "vue": "^2.7.0"
+  },
+  "devDependencies": {
+    "@nexus/notes-core": "file:../notes-core",
+    "@vitejs/plugin-vue2": "^2.3.3",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vue": "^2.7.16",
+    "vue-template-compiler": "^2.7.16"
+  }
+}

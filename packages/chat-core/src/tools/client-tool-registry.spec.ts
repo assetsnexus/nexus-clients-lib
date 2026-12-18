@@ -12,7 +12,7 @@ describe('ClientToolRegistry access preservation', () => {
   function makeRegistry() {
     const registry = new ClientToolRegistry();
     registry.register({
-      name: 'app.xcamp.suggestion.show',
+      name: 'app.acme.suggestion.show',
       description: 'render a suggestion card',
       parameters: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
       access: 'read',
@@ -20,7 +20,7 @@ describe('ClientToolRegistry access preservation', () => {
       handler: () => ({ ok: true }),
     });
     registry.register({
-      name: 'app.xcamp.note.create',
+      name: 'app.acme.note.create',
       description: 'create a note',
       access: 'write',
       availability: 'discoverable',
@@ -32,31 +32,31 @@ describe('ClientToolRegistry access preservation', () => {
   it('reports the declared access in the compact index', () => {
     const index = makeRegistry().indexEntries();
     const byName = Object.fromEntries(index.map((e) => [e.name, e.access]));
-    expect(byName['app.xcamp.suggestion.show']).toBe('read');
-    expect(byName['app.xcamp.note.create']).toBe('write');
+    expect(byName['app.acme.suggestion.show']).toBe('read');
+    expect(byName['app.acme.note.create']).toBe('write');
   });
 
   it('carries access on the full schema for a read tool', () => {
-    const schema = makeRegistry().schemaFor('app.xcamp.suggestion.show');
-    expect(schema).toMatchObject({ name: 'app.xcamp.suggestion.show', access: 'read' });
+    const schema = makeRegistry().schemaFor('app.acme.suggestion.show');
+    expect(schema).toMatchObject({ name: 'app.acme.suggestion.show', access: 'read' });
   });
 
   it('carries access on the full schema for a write tool', () => {
-    const schema = makeRegistry().schemaFor('app.xcamp.note.create');
+    const schema = makeRegistry().schemaFor('app.acme.note.create');
     expect(schema).toMatchObject({ access: 'write' });
   });
 
   it('carries access on the bind result the server merges back', () => {
-    const bind = makeRegistry().bindResult('app.xcamp.suggestion.show');
+    const bind = makeRegistry().bindResult('app.acme.suggestion.show');
     expect(bind?.extraFunctionSchemas[0]).toMatchObject({
-      name: 'app.xcamp.suggestion.show',
+      name: 'app.acme.suggestion.show',
       access: 'read',
     });
   });
 
   it('still resolves the schema by wire-form name', () => {
-    const schema = makeRegistry().schemaFor('app_xcamp_suggestion_show');
-    expect(schema).toMatchObject({ name: 'app.xcamp.suggestion.show', access: 'read' });
+    const schema = makeRegistry().schemaFor('app_acme_suggestion_show');
+    expect(schema).toMatchObject({ name: 'app.acme.suggestion.show', access: 'read' });
   });
 
   it('resolves a wire-form name in `has` and `get`', () => {
@@ -65,12 +65,12 @@ describe('ClientToolRegistry access preservation', () => {
     // exact-match `has`/`get` missed it, so the pause found no handler and the
     // suggestion card never rendered even though the tool "succeeded".
     const registry = makeRegistry();
-    expect(registry.has('app_xcamp_suggestion_show')).toBe(true);
-    expect(registry.get('app_xcamp_suggestion_show')?.descriptor.name).toBe(
-      'app.xcamp.suggestion.show',
+    expect(registry.has('app_acme_suggestion_show')).toBe(true);
+    expect(registry.get('app_acme_suggestion_show')?.descriptor.name).toBe(
+      'app.acme.suggestion.show',
     );
-    expect(registry.has('app_xcamp_nope')).toBe(false);
-    expect(registry.get('app_xcamp_nope')).toBeUndefined();
+    expect(registry.has('app_acme_nope')).toBe(false);
+    expect(registry.get('app_acme_nope')).toBeUndefined();
   });
 
   it('carries access on the pinned schema too', () => {
@@ -78,7 +78,7 @@ describe('ClientToolRegistry access preservation', () => {
     // `access` field on the `browserFunctionCalls` entry.
     const registry = new ClientToolRegistry();
     registry.register({
-      name: 'app.xcamp.pinned.read',
+      name: 'app.acme.pinned.read',
       description: 'pinned read tool',
       access: 'read',
       handler: () => ({ ok: true }),
@@ -87,7 +87,7 @@ describe('ClientToolRegistry access preservation', () => {
   });
 
   it('returns null for an unknown tool', () => {
-    expect(makeRegistry().schemaFor('app.xcamp.nope')).toBeNull();
-    expect(makeRegistry().bindResult('app.xcamp.nope')).toBeNull();
+    expect(makeRegistry().schemaFor('app.acme.nope')).toBeNull();
+    expect(makeRegistry().bindResult('app.acme.nope')).toBeNull();
   });
 });

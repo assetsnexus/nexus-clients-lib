@@ -78,8 +78,8 @@ export const NEXUS_DARK_TOKENS: NexusThemeTokens = {
 };
 
 /**
- * Light palette — the portfolio (`web-nexus-portfolio`) design system: Xchange
- * blue brand, mist/haze grounds, ink text, Open Sans.
+ * Light palette — the portfolio (`web-nexus-portfolio`) design system: the blue
+ * brand, mist/haze grounds, ink text, Open Sans.
  */
 export const NEXUS_LIGHT_TOKENS: NexusThemeTokens = {
   bg: '#f6f8fb',

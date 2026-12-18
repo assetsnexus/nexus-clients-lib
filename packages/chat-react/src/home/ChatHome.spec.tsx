@@ -107,13 +107,13 @@ describe('ChatHome', () => {
   it('shows the apps card with a chat action for an app-owned agent', async () => {
     const container = await mount({
       'anx.oauth2.grants.list': () => ({
-        items: [{ clientId: 'app1', clientName: 'Xcamp', clientHomepageUrl: 'https://x' }],
+        items: [{ clientId: 'app1', clientName: 'Acme', clientHomepageUrl: 'https://x' }],
       }),
       'anx.ai-agents.virtual-employees.list': () => [
         { _id: 've1', employeeId: 'emp1', name: 'Rune', oauthClientId: 'app1' },
       ],
     });
-    expect(container.textContent).toContain('Xcamp');
+    expect(container.textContent).toContain('Acme');
     const chatButtons = Array.from(container.querySelectorAll('button')).filter(
       (button) => button.textContent === 'Chat',
     );
@@ -131,8 +131,8 @@ describe('ChatHome', () => {
           items: [
             {
               clientId: 'self',
-              clientName: 'Xchange',
-              clientHomepageUrl: 'https://xchange.example',
+              clientName: 'Self App',
+              clientHomepageUrl: 'https://self.example',
             },
           ],
         }),
@@ -152,10 +152,10 @@ describe('ChatHome', () => {
   it('hides both actions for an app without a public homepage', async () => {
     const container = await mount({
       'anx.oauth2.grants.list': () => ({
-        items: [{ clientId: 'chi', clientName: 'CHI' }],
+        items: [{ clientId: 'brain-app', clientName: 'Brain App' }],
       }),
       'anx.ai-agents.virtual-employees.list': () => [
-        { _id: 've1', employeeId: 'emp1', name: 'Brain', oauthClientId: 'chi' },
+        { _id: 've1', employeeId: 'emp1', name: 'Brain', oauthClientId: 'brain-app' },
       ],
     });
     const labels = Array.from(container.querySelectorAll('button')).map((button) =>

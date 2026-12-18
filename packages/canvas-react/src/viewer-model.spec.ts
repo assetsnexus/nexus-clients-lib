@@ -19,7 +19,7 @@ const manifest: NexusCanvasManifest = {
     clientEvents: [{ type: 'navigate', reason: 'open chat' }],
     libs: [{ name: 'Chart', url: 'https://cdn.example.com/chart.js' }],
     apps: {
-      required: [{ clientId: 'xcamp', tools: ['all'], reason: 'rooms' }],
+      required: [{ clientId: 'acme', tools: ['all'], reason: 'rooms' }],
       optional: [{ clientId: 'crm-app', tools: ['anx.crm.*'], capabilities: ['lead'] }],
     },
   },

@@ -59,7 +59,7 @@ describe('fallback transport selection', () => {
   });
 
   it('uses the Nexus command path when the caller bypasses a sticky unavailable flag', async () => {
-    const complete = vi.fn(async () => ({ choices: [{ message: { content: 'chi' } }] }));
+    const complete = vi.fn(async () => ({ choices: [{ message: { content: 'fallback' } }] }));
     const sent: string[] = [];
     const chat = createNexusChat({
       fallbackTransport: { nexusUnavailable: () => true, complete },

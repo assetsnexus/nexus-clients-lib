@@ -12,13 +12,13 @@ describe('past conversation rows', () => {
           title: 'Launch plan',
           oneLineSummary: 'Need a date',
           lastMessageAt: '2026-10-14T09:00:00.000Z',
-          agentName: 'Chi',
+          agentName: 'Brain',
         },
         {
           conversationId: 'new',
           title: 'Budget',
           lastMessageAt: '2026-10-15T11:30:00.000Z',
-          agentName: 'Chi',
+          agentName: 'Brain',
         },
       ],
       now,
@@ -32,11 +32,11 @@ describe('past conversation rows', () => {
 
   it('does not use the agent name as a title', () => {
     const views = pastConversationViews(
-      [{ conversationId: 'bare', agentName: 'Chi', lastMessagePreview: 'Hello there', updatedAt: '2026-10-15T08:00:00.000Z' }],
+      [{ conversationId: 'bare', agentName: 'Brain', lastMessagePreview: 'Hello there', updatedAt: '2026-10-15T08:00:00.000Z' }],
       now,
       'en',
     );
-    expect(views[0]?.title).toBe('Chi');
+    expect(views[0]?.title).toBe('Brain');
     expect(views[0]?.summary).toBe('');
   });
 

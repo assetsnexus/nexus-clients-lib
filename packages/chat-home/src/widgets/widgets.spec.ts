@@ -435,9 +435,9 @@ describe('apps widget', () => {
               items: [
                 {
                   clientId: 'app1',
-                  clientName: 'Xcamp',
+                  clientName: 'Acme',
                   clientLogoFileRef: '/public-files/app1.png',
-                  clientHomepageUrl: 'https://xcamp.example',
+                  clientHomepageUrl: 'https://acme.example',
                   clientTagline: 'Partner app',
                 },
                 { clientId: 'app2', clientName: 'Other' },
@@ -453,7 +453,7 @@ describe('apps widget', () => {
           ],
           'anx.ai-agents.app-installs.list-installed': () =>
             ok({
-              installs: [{ clientId: 'app1', name: 'Xcamp', logoFileRef: '/public-files/app1.png' }],
+              installs: [{ clientId: 'app1', name: 'Acme', logoFileRef: '/public-files/app1.png' }],
             }),
         },
         undefined,
@@ -466,9 +466,9 @@ describe('apps widget', () => {
     expect(out.data?.[0].agents.map((a) => a.name)).toEqual(['Rune', 'Global']);
     expect(out.data?.[0].installedOnAgentIds).toEqual(['emp1', 'emp3']);
     expect(out.data?.[0]).toMatchObject({
-      name: 'Xcamp',
+      name: 'Acme',
       logoUrl: 'https://r.example/public-files/app1.png',
-      homepageUrl: 'https://xcamp.example',
+      homepageUrl: 'https://acme.example',
     });
   });
 
@@ -482,12 +482,12 @@ describe('apps widget', () => {
               items: [
                 {
                   clientId: 'self',
-                  clientName: 'Xchange',
-                  clientHomepageUrl: 'https://xchange.example',
+                  clientName: 'Self App',
+                  clientHomepageUrl: 'https://self.example',
                 },
                 {
-                  clientId: 'chi',
-                  clientName: 'CHI',
+                  clientId: 'brain',
+                  clientName: 'Brain App',
                   clientPortalLauncher: { enabled: true, launchUrl: 'https://launch.example' },
                 },
               ],
@@ -502,12 +502,12 @@ describe('apps widget', () => {
     );
     expect(out.data?.find((app) => app.clientId === 'self')).toMatchObject({
       isSelf: true,
-      homepageUrl: 'https://xchange.example',
+      homepageUrl: 'https://self.example',
     });
-    const chi = out.data?.find((app) => app.clientId === 'chi');
-    expect(chi?.isSelf).toBe(false);
+    const brain = out.data?.find((app) => app.clientId === 'brain');
+    expect(brain?.isSelf).toBe(false);
     // A portal launcher is not the manifest's public app URL.
-    expect(chi?.homepageUrl).toBeUndefined();
+    expect(brain?.homepageUrl).toBeUndefined();
   });
 
   it('degrades to partial when one agent rail fails', async () => {
@@ -538,7 +538,7 @@ describe('apps widget', () => {
           'anx.ai-agents.virtual-employees.list-public': () => [],
           'anx.ai-agents.app-installs.list-installed': () =>
             ok({
-              installs: [{ clientId: 'chi', name: 'CHI Brain', logoFileRef: '/public-files/chi.png' }],
+              installs: [{ clientId: 'brain', name: 'Brain App', logoFileRef: '/public-files/brain.png' }],
             }),
         },
         undefined,
@@ -546,10 +546,10 @@ describe('apps widget', () => {
       ),
     );
     expect(out.status).toBe('ok');
-    expect(out.data?.map((app) => app.clientId)).toEqual(['chi']);
+    expect(out.data?.map((app) => app.clientId)).toEqual(['brain']);
     expect(out.data?.[0]).toMatchObject({
-      name: 'CHI Brain',
-      logoUrl: 'https://r.example/public-files/chi.png',
+      name: 'Brain App',
+      logoUrl: 'https://r.example/public-files/brain.png',
     });
   });
 
@@ -607,7 +607,7 @@ describe('work widget', () => {
         'anx.objects.list': () =>
           ok({
             items: [
-              { id: 'x1', label: 'Xcamp task', source: 'app', providerId: 'xcamp' },
+              { id: 'x1', label: 'Acme task', source: 'app', providerId: 'acme' },
             ],
           }),
       }),
@@ -617,9 +617,9 @@ describe('work widget', () => {
     expect(out.data?.[0]).toMatchObject({
       id: 'x1',
       kind: 'task',
-      title: 'Xcamp task',
+      title: 'Acme task',
       source: 'app',
-      providerId: 'xcamp',
+      providerId: 'acme',
     });
   });
 

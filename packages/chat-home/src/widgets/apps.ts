@@ -96,7 +96,7 @@ function settingsUrlFor(
  *  - the apps the caller holds an active grant for (`anx.oauth2.grants.list`), and
  *  - every app installed on an agent (`anx.ai-agents.app-installs.list-installed`,
  *    the app-safe read that returns the caller's own scope with public branding),
- *    which is how a dependency brain (e.g. CHI) shows up without a direct grant.
+ *    which is how a dependency brain (e.g. a brain app) shows up without a direct grant.
  *
  * Merged across every identity the client manages so an app installed in an
  * org membership is not invisible while the private identity is active.

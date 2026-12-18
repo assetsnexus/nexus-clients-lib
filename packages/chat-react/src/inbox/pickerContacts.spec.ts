@@ -89,35 +89,35 @@ describe('picker apps', () => {
   const agent = (id: string, name: string, veId: string): ChatContact =>
     contact({ id, name, type: 'agent', virtualEmployeeId: veId });
 
-  const xcampAgent = agent('c-xcamp', 'Xcamp helper', 've-xcamp');
+  const zetaAgent = agent('c-zeta', 'Zeta helper', 've-zeta');
   const otherAgent = agent('c-other', 'Rune', 've-rune');
 
   const grants = [
-    { clientId: 'app-xcamp', clientName: 'Xcamp' },
+    { clientId: 'app-zeta', clientName: 'Zeta' },
     { clientId: 'app-other', clientName: 'Other App' },
     { clientId: 'app-empty', clientName: 'Empty App' },
   ];
   const installs = [
-    { oauthClientId: 'app-xcamp', enabled: true, target: { kind: 've', veId: 've-xcamp' } },
+    { oauthClientId: 'app-zeta', enabled: true, target: { kind: 've', veId: 've-zeta' } },
     { oauthClientId: 'app-other', enabled: true, target: { kind: 've', veId: 've-rune' } },
     // Disabled installs do not surface an agent.
     { oauthClientId: 'app-empty', enabled: false, target: { kind: 've', veId: 've-rune' } },
   ];
 
   it('groups installed apps with their agents, apps with agents first', () => {
-    const apps = assemblePickerApps({ grants, installs, contacts: [xcampAgent, otherAgent] });
-    expect(apps.map((a) => a.clientId)).toEqual(['app-other', 'app-xcamp', 'app-empty']);
-    expect(apps.find((a) => a.clientId === 'app-xcamp')?.agents.map((c) => c.id)).toEqual([
-      'c-xcamp',
+    const apps = assemblePickerApps({ grants, installs, contacts: [zetaAgent, otherAgent] });
+    expect(apps.map((a) => a.clientId)).toEqual(['app-other', 'app-zeta', 'app-empty']);
+    expect(apps.find((a) => a.clientId === 'app-zeta')?.agents.map((c) => c.id)).toEqual([
+      'c-zeta',
     ]);
     expect(apps.find((a) => a.clientId === 'app-empty')?.agents).toEqual([]);
   });
 
   it('matches an install target against any id the contact carries', () => {
     // Contact addressed by agentId rather than virtualEmployeeId still matches.
-    const byAgentId = contact({ id: 'c-agentid', name: 'By agent id', type: 'agent', agentId: 've-xcamp' });
+    const byAgentId = contact({ id: 'c-agentid', name: 'By agent id', type: 'agent', agentId: 've-zeta' });
     const apps = assemblePickerApps({
-      grants: [{ clientId: 'app-xcamp', clientName: 'Xcamp' }],
+      grants: [{ clientId: 'app-zeta', clientName: 'Zeta' }],
       installs,
       contacts: [byAgentId],
     });
@@ -127,18 +127,18 @@ describe('picker apps', () => {
   it('keeps an app referenced by an install but missing from the grants', () => {
     const apps = assemblePickerApps({
       grants: [],
-      installs: [{ oauthClientId: 'app-unknown', enabled: true, target: { veId: 've-xcamp' } }],
-      contacts: [xcampAgent],
+      installs: [{ oauthClientId: 'app-unknown', enabled: true, target: { veId: 've-zeta' } }],
+      contacts: [zetaAgent],
     });
     expect(apps).toEqual([
-      { clientId: 'app-unknown', label: 'app-unknown', agents: [xcampAgent] },
+      { clientId: 'app-unknown', label: 'app-unknown', agents: [zetaAgent] },
     ]);
   });
 
   it('appPickerGroups drops apps without agents and labels each group', () => {
-    const apps = assemblePickerApps({ grants, installs, contacts: [xcampAgent, otherAgent] });
+    const apps = assemblePickerApps({ grants, installs, contacts: [zetaAgent, otherAgent] });
     const groups = appPickerGroups(apps);
-    expect(groups.map((g) => g.label)).toEqual(['Other App', 'Xcamp']);
+    expect(groups.map((g) => g.label)).toEqual(['Other App', 'Zeta']);
     expect(groups.every((g) => g.contacts.length > 0)).toBe(true);
   });
 });

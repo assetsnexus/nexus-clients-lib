@@ -52,11 +52,11 @@ const snapshot = await loadHomeApplet(layout[2], {
 import { defineHomeApplet, registerHomeApplets } from '@nexus/chat-home';
 
 const myApplet = defineHomeApplet({
-  id: 'xcamp-deliveries',
-  titleKey: 'xcamp.home.deliveries',
+  id: 'acme-deliveries',
+  titleKey: 'acme.home.deliveries',
   order: 60,
   async load(ctx) {
-    const data = await ctx.command.send('anxcamp.deliveries.list', { limit: 5 });
+    const data = await ctx.command.send('acme.deliveries.list', { limit: 5 });
     return { status: 'ok', data };
   },
 });

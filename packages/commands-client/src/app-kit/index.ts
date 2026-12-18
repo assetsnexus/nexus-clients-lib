@@ -97,3 +97,35 @@ export type {
   ClientConfigStore,
   ClientConfigStoreOptions,
 } from '../client-config/store.js';
+
+export { createDataRail, createSignalReceiver } from './data-rail.js';
+export type {
+  DataRail,
+  DataRailCall,
+  DataRailConfig,
+  DataRailLogger,
+  DataRailManifest,
+  DropEvent,
+  DropReason,
+  FieldAdapter,
+  FieldRef,
+  FieldSpec,
+  IngestionContext,
+  ObjectTypeRegistration,
+  ResolvedRef,
+  SignalRegistration,
+  SignalEvent,
+  SignalReceiver,
+  SignalReceiverConfig,
+} from './data-rail.js';
+
+export { createDependencies, createDependencyActions } from './dependencies.js';
+export type {
+  AppActionEndpoint,
+  AppActionP2p,
+  AppActions,
+  DependencyAction,
+  DependencyActions,
+  DependencyCall,
+  DependencyRef,
+} from './dependencies.js';

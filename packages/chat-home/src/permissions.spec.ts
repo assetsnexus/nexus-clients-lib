@@ -22,13 +22,13 @@ describe('permission gaps', () => {
       new HomeCommandError({
         message: 'Install the app before reading its tasks',
         code: 'NO_NEXUS_GRANT',
-        details: { action: { kind: 'install_app', clientId: 'abc123' }, appName: 'Xcamp' },
+        details: { action: { kind: 'install_app', clientId: 'abc123' }, appName: 'Acme' },
       }),
     );
     expect(gap).toEqual({
       kind: 'install_app',
       clientId: 'abc123',
-      appName: 'Xcamp',
+      appName: 'Acme',
       message: 'Install the app before reading its tasks',
     });
   });

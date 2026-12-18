@@ -72,7 +72,7 @@ afterEach(() => {
 describe('ContactActionSheet conversation labels', () => {
   it('prefers the region-resolved displayTitle', async () => {
     const container = await mountSheet([
-      { conversationId: CONVERSATION_ID, displayTitle: 'Support thread', title: 'Old title', agentName: 'Xcamp' },
+      { conversationId: CONVERSATION_ID, displayTitle: 'Support thread', title: 'Old title', agentName: 'Acme' },
     ]);
     expect(openLabels(container)).toEqual(['Support thread']);
   });
@@ -83,8 +83,8 @@ describe('ContactActionSheet conversation labels', () => {
   });
 
   it('uses the agent name when neither displayTitle nor title is present', async () => {
-    const container = await mountSheet([{ conversationId: CONVERSATION_ID, title: null, agentName: 'Xcamp' }]);
-    expect(openLabels(container)).toEqual(['Xcamp']);
+    const container = await mountSheet([{ conversationId: CONVERSATION_ID, title: null, agentName: 'Acme' }]);
+    expect(openLabels(container)).toEqual(['Acme']);
   });
 
   it('falls back to the neutral literal — NEVER the raw conversationId', async () => {

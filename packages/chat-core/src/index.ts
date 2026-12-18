@@ -1533,8 +1533,8 @@ export function selectClientToolHandler(
   pageTools: PageToolSource | null | undefined,
 ): ((args: Record<string, unknown>, context: PageToolExecuteContext) => unknown) | undefined {
   // Form-insensitive: a discoverable tool is named by its wire spelling
-  // (`app_xcamp_suggestion_show`) on the `client_tool_request`, but the host
-  // registered it under the dotted name (`app.xcamp.suggestion.show`). An exact
+  // (`app_acme_suggestion_show`) on the `client_tool_request`, but the host
+  // registered it under the dotted name (`app.acme.suggestion.show`). An exact
   // `Map.get` missed it, the pause found no handler, and the tool never ran —
   // so a registered tool that passes the wire form must still win here.
   const entry = resolveClientToolEntry(name, registered);

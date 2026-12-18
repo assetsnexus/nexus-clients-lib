@@ -82,8 +82,8 @@ export function clientToolAvailabilityOf(descriptor: {
  * Resolve a registration out of a plain map by exact name **or** wire form.
  *
  * Dots and underscores are the same separator: the wire names a tool by its
- * `bind_client_tool` spelling (`app_xcamp_suggestion_show`) while the registry
- * holds the dotted host spelling (`app.xcamp.suggestion.show`), so an
+ * `bind_client_tool` spelling (`app_acme_suggestion_show`) while the registry
+ * holds the dotted host spelling (`app.acme.suggestion.show`), so an
  * exact-string lookup silently misses and the handler never runs.
  *
  * This mirrors `ClientToolRegistry.resolveEntry` for callers that hold the
@@ -175,7 +175,7 @@ export class ClientToolRegistry {
   has(name: string): boolean {
     return (
       this.tools.has(normalizeName(name)) ||
-      // A wire-form name (`app_xcamp_suggestion_show`) must resolve to the tool
+      // A wire-form name (`app_acme_suggestion_show`) must resolve to the tool
       // registered under its dotted host name, or the pause that names it in
       // wire form reports "no handler" and the tool silently never runs.
       this.resolveEntry(name) !== undefined

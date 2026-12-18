@@ -19,7 +19,7 @@ describe('resolveConversationLabel', () => {
         conversationId: CONVERSATION_ID,
         displayTitle: 'Rune',
         title: 'Project kickoff',
-        agentName: 'Xcamp',
+        agentName: 'Acme',
         participantNames: ['Veyla'],
       }),
     ).toBe('Rune');
@@ -27,13 +27,13 @@ describe('resolveConversationLabel', () => {
 
   it('uses the stored title when there is no displayTitle', () => {
     expect(
-      resolveConversationLabel({ conversationId: 'c1', title: 'Project kickoff', agentName: 'Xcamp' }),
+      resolveConversationLabel({ conversationId: 'c1', title: 'Project kickoff', agentName: 'Acme' }),
     ).toBe('Project kickoff');
   });
 
   it('uses the agent name when there is no stored title', () => {
     // The shape the region returns for most agent DMs: `title: null` + agentName.
-    expect(resolveConversationLabel({ conversationId: 'c1', title: null, agentName: 'Xcamp' })).toBe('Xcamp');
+    expect(resolveConversationLabel({ conversationId: 'c1', title: null, agentName: 'Acme' })).toBe('Acme');
   });
 
   it('falls back to a partner/participant name', () => {

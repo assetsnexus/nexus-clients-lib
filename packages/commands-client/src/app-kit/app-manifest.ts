@@ -35,11 +35,25 @@ export interface AppRequirements {
   requires: AppRequirement[];
 }
 
+export type AppObjectOperation = string | { toolset: string; op: string };
+
+/** A field is a native column name or a cross-ref to another slug object. */
+export type AppObjectFieldSpec = string | { ref: string; field: string; many?: boolean };
+
 export interface AppObjectType {
   slug: string;
   label: string;
   description?: string;
-  operations?: { list?: string; get?: string; create?: string; update?: string; delete?: string };
+  direction?: 'in' | 'out' | 'both';
+  handling?: 'index' | 'store';
+  fields?: Record<string, AppObjectFieldSpec>;
+  operations?: {
+    list?: AppObjectOperation;
+    get?: AppObjectOperation;
+    create?: AppObjectOperation;
+    update?: AppObjectOperation;
+    delete?: AppObjectOperation;
+  };
 }
 
 export interface AppSignal {
@@ -67,10 +81,15 @@ export interface AppNativeToolPolicy {
   customize?: Array<{ pattern: string; reason: string }>;
 }
 
+export interface AppSignals {
+  emits?: AppSignal[];
+  consumes?: AppSignal[];
+}
+
 export interface AppManifest {
   version: string;
   objectTypes?: AppObjectType[];
-  signals?: AppSignal[];
+  signals?: AppSignal[] | AppSignals;
   capabilities?: AppCapability[];
   toolExposure?: AppToolExposure;
   nativeToolPolicy?: AppNativeToolPolicy;

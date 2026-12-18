@@ -122,7 +122,7 @@ describe('client-tool resume stream handshake', () => {
     const { instances } = instrumentSockets(steps);
 
     chat.registerClientTool({
-      name: 'app.xcamp.suggestion.show',
+      name: 'app.acme.suggestion.show',
       description: 'Render a suggestion card',
       access: 'read',
       handler: () => ({ ok: true, suggestionId: 'sug-1' }),
@@ -134,7 +134,7 @@ describe('client-tool resume stream handshake', () => {
       type: 'client_tool_request',
       data: {
         callId: 'call-handshake',
-        name: 'app.xcamp.suggestion.show',
+        name: 'app.acme.suggestion.show',
         arguments: { kind: 'task', title: 'Follow up' },
         access: 'read',
         requiresApproval: false,
@@ -171,7 +171,7 @@ describe('client-tool resume stream handshake', () => {
     const { instances } = instrumentSockets(steps);
 
     chat.registerClientTool({
-      name: 'app.xcamp.suggestion.show',
+      name: 'app.acme.suggestion.show',
       access: 'read',
       handler: () => ({ ok: true, suggestionId: 'sug-2' }),
     });
@@ -184,7 +184,7 @@ describe('client-tool resume stream handshake', () => {
       type: 'client_tool_request',
       data: {
         callId: 'call-once',
-        name: 'app.xcamp.suggestion.show',
+        name: 'app.acme.suggestion.show',
         arguments: {},
         access: 'read',
         requiresApproval: false,
