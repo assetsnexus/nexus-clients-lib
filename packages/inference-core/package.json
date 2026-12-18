@@ -23,7 +23,7 @@
     "README.md"
   ],
   "scripts": {
-    "prepare": "npm run build",
+    "prepare": "node ../../scripts/git-prepare.mjs",
     "build": "tsup",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"

@@ -78,12 +78,18 @@ function build(dir) {
 }
 
 function siblingPackages() {
-  const specs = Object.values({ ...pkg.dependencies, ...pkg.devDependencies });
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const dirs = [];
-  for (const spec of specs) {
-    if (typeof spec !== 'string' || !spec.startsWith('file:')) continue;
-    const dir = join(pkgDir, spec.slice('file:'.length));
-    if (existsSync(join(dir, 'package.json'))) dirs.push(dir);
+  for (const [name, spec] of Object.entries(deps)) {
+    if (typeof spec !== 'string') continue;
+    let dir = null;
+    if (spec.startsWith('file:')) {
+      dir = join(pkgDir, spec.slice('file:'.length));
+    } else if (spec === '*' && name.startsWith('@nexus/')) {
+      // Workspace sibling (`"@nexus/x": "*"`): packages/<name>.
+      dir = join(repoRoot, 'packages', name.slice('@nexus/'.length));
+    }
+    if (dir && existsSync(join(dir, 'package.json'))) dirs.push(dir);
   }
   return dirs;
 }
