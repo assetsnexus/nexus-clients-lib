@@ -10,11 +10,16 @@
  * handled by `@nexus/commands-client`'s sealed crypto.
  */
 
-import {
-  generateMlKemIdentity,
-  openSealed as openSealedCommand,
-  sealSealed as sealSealedCommand,
-} from '@nexus/commands-client';
+/**
+ * `@nexus/commands-client` is imported lazily: it pulls the ESM
+ * `@noble/post-quantum` package, which a consumer's Jest (the portal) cannot
+ * resolve at module load. Only the ML-KEM path needs it, so a P-256 edge call
+ * never loads it.
+ */
+type CommandCrypto = typeof import('@nexus/commands-client');
+async function commandCrypto(): Promise<CommandCrypto> {
+  return import('@nexus/commands-client');
+}
 
 export type EdgeRoute = { providerId: string; intranet: string[]; internet: string[] };
 
@@ -129,7 +134,8 @@ export async function sealEdgeRequest(
   alg: string = P256_ALG,
 ): Promise<string> {
   if (alg === MLKEM_ALG) {
-    return sealSealedCommand(utf8(plaintext), edgePublicKeyB64, MLKEM_ALG, aad);
+    const { sealSealed } = await commandCrypto();
+    return sealSealed(utf8(plaintext), edgePublicKeyB64, MLKEM_ALG, aad);
   }
   const edgeKey = await crypto.subtle.importKey(
     'spki',
@@ -206,12 +212,13 @@ export type EdgeClientKey = {
 
 export async function createEdgeClientKey(alg: string): Promise<EdgeClientKey> {
   if (alg === MLKEM_ALG) {
+    const { generateMlKemIdentity, openSealed } = await commandCrypto();
     const identity = generateMlKemIdentity();
     return {
       alg,
       publicKey: identity.publicKey,
       open: async (sealed, aad) =>
-        new TextDecoder().decode(await openSealedCommand(sealed, identity.secretKey, MLKEM_ALG, aad)),
+        new TextDecoder().decode(await openSealed(sealed, identity.secretKey, MLKEM_ALG, aad)),
     };
   }
   const pair = await createEdgeClientKeyPair();
