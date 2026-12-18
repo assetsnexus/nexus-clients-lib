@@ -2158,4 +2158,110 @@ describe('loadThreadHistory usage hydration', () => {
     const panel = chat.getState().panels[chat.getState().activePanelIndex];
     expect(panel?.usage?.tokensUsed).toBeUndefined();
   });
+
+  it('routes a raw-model send through the edge relay when the model has edgeRoutes', async () => {
+    const sent: string[] = [];
+    const chat = createNexusChat({
+      agentSource: 'raw_models',
+      replyPoll: { intervalMs: 0, maxAttempts: 1 },
+      client: {
+        send: async (command: string) => {
+          sent.push(command);
+          if (command === 'anx.communicate.stream-init') {
+            return { ok: true, data: { endpoints: [], token: null, resourceId: 'c1' } };
+          }
+          if (command === 'anx.inference.models.available') {
+            return {
+              ok: true,
+              data: {
+                models: [
+                  {
+                    id: 'edge-1',
+                    displayName: 'Edge',
+                    capabilities: ['chat_agent'],
+                    category: 'chat',
+                    edgeRoutes: [
+                      { providerId: 'p1', intranet: ['http://10.0.0.5:3050'], internet: [] },
+                    ],
+                  },
+                ],
+              },
+            };
+          }
+          if (command === 'anx.inference.edge.session.issue') {
+            return {
+              ok: true,
+              data: {
+                sessionToken: 't',
+                edgePublicKey: 'not-a-key',
+                urls: { intranet: ['http://10.0.0.5:3050'], internet: [] },
+              },
+            };
+          }
+          if (command === 'anx.inference.chat.completions') {
+            return { ok: true, data: { text: 'fallback reply' } };
+          }
+          if (command === 'anx.communicate.conversations.messages.list') {
+            return { ok: true, data: { messages: [] } };
+          }
+          return { ok: true, data: {} };
+        },
+      },
+    });
+
+    const result = await chat.sendMessage('hello', {
+      conversationId: 'c1',
+      modelOverride: { modelId: 'edge-1' },
+    });
+    expect(result.ok).toBe(true);
+    // The edge rail is attempted first; the invalid key makes it fall through.
+    expect(sent).toContain('anx.inference.edge.session.issue');
+    expect(sent).toContain('anx.inference.chat.completions');
+  });
+
+  it('does not attempt the edge relay for a raw model without edgeRoutes', async () => {
+    const sent: string[] = [];
+    const chat = createNexusChat({
+      agentSource: 'raw_models',
+      replyPoll: { intervalMs: 0, maxAttempts: 1 },
+      client: {
+        send: async (command: string) => {
+          sent.push(command);
+          if (command === 'anx.communicate.stream-init') {
+            return { ok: true, data: { endpoints: [], token: null, resourceId: 'c1' } };
+          }
+          if (command === 'anx.inference.models.available') {
+            return {
+              ok: true,
+              data: {
+                models: [
+                  {
+                    id: 'cloud-1',
+                    displayName: 'Cloud',
+                    capabilities: ['chat_agent'],
+                    category: 'chat',
+                  },
+                ],
+              },
+            };
+          }
+          if (command === 'anx.inference.chat.completions') {
+            return { ok: true, data: { text: 'cloud reply' } };
+          }
+          if (command === 'anx.communicate.conversations.messages.list') {
+            return { ok: true, data: { messages: [] } };
+          }
+          return { ok: true, data: {} };
+        },
+      },
+    });
+
+    const result = await chat.sendMessage('hello', {
+      conversationId: 'c1',
+      modelOverride: { modelId: 'cloud-1' },
+    });
+    expect(result.ok).toBe(true);
+    expect(sent).not.toContain('anx.inference.edge.session.issue');
+    expect(sent).toContain('anx.inference.chat.completions');
+  });
 });

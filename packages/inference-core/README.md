@@ -43,7 +43,7 @@ Keyed by model type, then by name. Each profile is an ordered model list.
 const ai = createInference({
   profiles: {
     completion: {
-      'chat-normal': { models: ['gpt-5', 'sonnet', 'deepseek-4.1-flash'] },
+      'chat-normal': { models: ['gpt-6', 'sonnet', 'deepseek-4.1-flash'] },
       'chat-heavy':  { models: ['fable', 'opus', 'gpt-6-astra'] },
     },
     embeddings: {
@@ -56,6 +56,66 @@ const ai = createInference({
 await ai.chat({ profile: 'chat-normal', messages: [...] });
 await ai.embeddings({ profile: 'knowledge-indexing', input: [...] });
 ```
+
+Model types: `completion` (`llm`, `chat`), `embeddings`, `stt`, `tts`,
+`image`, `i2t` (`vision`), `i2v`, `ocr`, `timeseries`, `moderation`,
+`realtime`. Synonyms are normalised by `normalizeCapability()`.
+
+## The `auto` fallback
+
+Every chain ends with `auto` unless you disable it. `auto` is a **sentinel**:
+the SDK sends `model: 'auto'` to Nexus, and Nexus resolves it from the caller's
+own org/user/agent preferences and compliance policy. When Nexus cannot resolve
+it (not configured, or the `auto` call failed non-terminally), the SDK resolves
+it **locally** from your `preferences` map.
+
+```ts
+// Try these two; if neither is available, let Nexus pick one.
+await ai.chat({ models: ['sonnet:latest', 'grok:latest', 'auto'], messages: [...] });
+
+// Listed only — no fallback.
+const ai = createInference({ auto: false });
+await ai.chat({ models: ['sonnet'], auto: false, messages: [...] });
+await ai.chat().models(['sonnet']).auto(false).user('Hi').run();
+```
+
+For chat, `auto` accepts a cost band: `auto`, `auto:low`, `auto:medium`,
+`auto:high`, `auto:xhigh`, `auto:max`.
+
+## Model preferences (`models`)
+
+`models` is your app's own default chain per model type. It is provider-agnostic:
+a model id is the same whether a local sidecar, Nexus, or an env provider serves
+it. It is used as the default chain when a call names no model, and as the local
+resolution of `auto`:
+
+```ts
+const ai = createInference({
+  models: {
+    completion: ['mistral-medium-latest', 'gpt-6', 'auto'],
+    embeddings: ['qwen3-embedding-0.6b', 'mistral-embed', 'auto'],
+    tts: ['gpt-audio-mini', 'fish-audio'],
+    stt: ['mistral-transcribe', 'gpt-stt', 'auto'],
+  },
+});
+
+await ai.chat({ messages: [...] }); // mistral → gpt-6 → auto
+```
+
+You control the order and the envs: if `gpt-6` is first, `OPENAI_API_KEY` must
+be set. A local sidecar id (registered in `localModels`) is tried before any
+cloud provider, so an embeddings list that names the sidecar uses it over the
+cloud when it is available.
+
+`providerDefaults` is the legacy per-provider map (`{ nexus, mistral, openai }`)
+and is only used when a candidate carries no model id at all. Prefer `models`.
+
+## Payload normalisation
+
+`normalize: true` maps every provider response to the OpenAI shape, so a
+consumer never branches on which provider served the call — including when
+`auto` resolved to a different one than expected. Default `false` keeps the raw
+passthrough.
 
 A profile or candidate can carry `parameters`, `compliance` and `enforcement`:
 
@@ -187,8 +247,11 @@ createInference({
   fallbackWithBillTo: 'network-only' | 'never' | 'all',
   noFallbackCodes: ['SUBSCRIPTION_REQUIRED'],
   circuitBreaker: { failureThreshold: 3, cooldownMs: 30_000 },
-  models: { nexus: 'mistral-small-latest', mistral: 'mistral-small-latest' },
-  embeddingModels: { nexus: 'mistral-embed', mistral: 'mistral-embed' },
+  models: {
+    completion: ['mistral-medium-latest', 'gpt-6', 'auto'],
+    embeddings: ['qwen3-embedding-0.6b', 'mistral-embed', 'auto'],
+  },
+  providerDefaults: { mistral: 'mistral-medium-latest' }, // legacy, prefer `models`
   localModels: [...],
   profiles: { completion: {...}, embeddings: {...} },
   aliases: [...],

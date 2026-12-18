@@ -34,6 +34,8 @@ import {
   type AppRouteContext,
 } from './host-page-context.js';
 import { detectClientTimezone } from './client-timezone.js';
+import { listAvailableChatModels as listAvailableChatModelsForEdge, type AvailableChatModel } from './models/available-models.js';
+import { tryEdgeModelCall } from './edge/relay.js';
 import {
   INITIAL_COMPANION_STATE,
   applyCompanionMood,
@@ -305,7 +307,17 @@ export {
   mapAvailableChatModels,
   buildChatModelOverride,
 } from './models/available-models.js';
-export type { AvailableChatModel, ModelsAvailableCatalog } from './models/available-models.js';
+export type { AvailableChatModel, ModelsAvailableCatalog, EdgeRoute } from './models/available-models.js';
+export {
+  callEdgeModel,
+  createEdgeClientKeyPair,
+  exportEdgeClientPublicKey,
+  issueEdgeSession,
+  openEdgeResponse,
+  sealEdgeRequest,
+  tryEdgeModelCall,
+} from './edge/relay.js';
+export type { EdgeSession, EdgeCallOptions } from './edge/relay.js';
 export type { ChatModelOverride } from './types.js';
 export { StreamEndpointResolver } from './stream/stream-endpoint-resolver.js';
 export { LiveAttachSession, LIVE_ATTACH_IDLE_CHECK_MS } from './stream/live-attach.js';
@@ -1368,6 +1380,46 @@ function emitSendOutcome(hooks: ChatHooks | undefined, code: ChatSendOutcomeCode
   } catch {
     // Host hooks must not break send flow.
   }
+}
+
+const EDGE_CATALOG_TTL_MS = 60_000;
+const edgeCatalogCache = new WeakMap<object, { at: number; models: AvailableChatModel[] }>();
+
+/**
+ * The catalog model for a raw-model send, when it has a direct edge route.
+ *
+ * The catalog is cached per client for a minute so a raw-model chat does not
+ * re-fetch it on every turn. A miss (no edge route, or the catalog is
+ * unreachable) returns null and the caller uses the normal transport.
+ */
+async function edgeModelForRawSend(
+  client: { send: (command: string, payload?: Record<string, unknown>) => Promise<unknown> },
+  modelOverride: ChatModelOverride | undefined,
+): Promise<AvailableChatModel | null> {
+  const modelId = String(modelOverride?.modelId || modelOverride?.externalModelId || '').trim();
+  if (!modelId) return null;
+  let cached = edgeCatalogCache.get(client as object);
+  if (!cached || Date.now() - cached.at > EDGE_CATALOG_TTL_MS) {
+    try {
+      const catalog = await listAvailableChatModelsForEdge(client as never);
+      cached = { at: Date.now(), models: catalog.models };
+      edgeCatalogCache.set(client as object, cached);
+    } catch {
+      return null;
+    }
+  }
+  const hit = cached.models.find(
+    (m) => m.id === modelId || m.modelRef === modelId || m.externalModelId === modelId,
+  );
+  if (!hit || !hit.edgeRoutes?.length) return null;
+  return hit;
+}
+
+function assistantTextFromEdgeResult(result: Record<string, unknown>): string {
+  const choices = Array.isArray(result.choices) ? result.choices : [];
+  const first = choices[0] as { message?: { content?: unknown } } | undefined;
+  const content = first?.message?.content;
+  return typeof content === 'string' ? content : '';
 }
 
 function warnNexusSession(
@@ -5306,6 +5358,37 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
           : opts.agentSource === 'raw_models'
             ? 'anx.inference.chat.completions'
             : 'anx.communicate.message.send';
+
+        // Raw-model sends to a model with a direct edge route go through the
+        // sealed edge relay. A miss (no edge route, or the relay fails) falls
+        // through to the normal command so the send never dead-ends.
+        if (command === 'anx.inference.chat.completions') {
+          const edgeModel = await edgeModelForRawSend(opts.client, sendOpts.modelOverride);
+          if (edgeModel) {
+            try {
+              const messages = fallbackMessagesFromTurns([
+                ...store.getState().turns,
+                { role: 'user', text },
+              ]);
+              const edgeResult = await tryEdgeModelCall(opts.client, edgeModel, { messages });
+              const assistantText = edgeResult ? assistantTextFromEdgeResult(edgeResult) : '';
+              if (assistantText.trim()) {
+                patchTurnById(assistantId, { text: assistantText });
+                patchTurnById(id, { deliveryStatus: 'sent', deliveryError: null });
+                store.setState({ streaming: false });
+                patchCurrentPanel({ streaming: false });
+                opts.hooks?.onStreamState?.('idle');
+                closeSocket();
+                emitSendOutcome(opts.hooks, 'ok');
+                return { ok: true };
+              }
+            } catch (edgeErr) {
+              opts.logger?.warn?.('edge_relay_failed', {
+                message: edgeErr instanceof Error ? edgeErr.message : String(edgeErr),
+              });
+            }
+          }
+        }
         const explicitTools = sendOpts.browserFunctionCalls ?? [];
         // Explicit per-send schemas win on name; registered and page tools fill
         // the rest. Page tools come from the open screen (setPageTools / `pageTools`).

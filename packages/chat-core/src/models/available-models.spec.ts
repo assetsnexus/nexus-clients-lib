@@ -38,6 +38,41 @@ describe('mapAvailableChatModels', () => {
     });
   });
 
+  it('maps direct edge routes and drops blank ones', () => {
+    const { models } = mapAvailableChatModels({
+      models: [
+        {
+          id: 'edge-1',
+          displayName: 'Llama edge',
+          capabilities: ['chat_agent'],
+          preferredHostingType: 'edge_processing',
+          edgeRoutes: [
+            {
+              providerId: 'prov-edge',
+              intranet: ['http://10.0.0.5:3050'],
+              internet: ['https://gpu.example.com:3050'],
+            },
+            { providerId: '', intranet: [], internet: [] },
+          ],
+        },
+      ],
+    });
+    expect(models[0].edgeRoutes).toEqual([
+      {
+        providerId: 'prov-edge',
+        intranet: ['http://10.0.0.5:3050'],
+        internet: ['https://gpu.example.com:3050'],
+      },
+    ]);
+  });
+
+  it('defaults edgeRoutes to an empty list', () => {
+    const { models } = mapAvailableChatModels({
+      models: [{ id: 'm1', displayName: 'GPT', capabilities: ['chat_agent'] }],
+    });
+    expect(models[0].edgeRoutes).toEqual([]);
+  });
+
   it('builds a send modelOverride from catalog id', () => {
     const { models } = mapAvailableChatModels({
       models: [

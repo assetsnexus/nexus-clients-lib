@@ -15,13 +15,100 @@
  * Local sidecar models can be registered per instance and are tried first.
  */
 
+import { callNexusE2E } from './edge-relay.js';
+
 export type ChatRole = 'system' | 'user' | 'assistant';
 export interface ChatMessage {
   role: ChatRole;
   content: string;
 }
 
-export type Capability = 'completion' | 'embeddings' | 'tts' | 'stt';
+/**
+ * One model type. The vocabulary is shared with the Nexus catalog so a
+ * preference list, a profile and an `auto` resolution all speak the same
+ * language.
+ *
+ * `completion` is the LLM/chat type (alias `llm`, `chat`); `i2t` is
+ * image-to-text (alias `vision`); `i2v` is image-to-video. `timeseries` is
+ * reserved for a future catalog type and is accepted today so an app can
+ * declare it without a type error.
+ */
+export type Capability =
+  | 'completion'
+  | 'embeddings'
+  | 'stt'
+  | 'tts'
+  | 'image'
+  | 'i2t'
+  | 'i2v'
+  | 'ocr'
+  | 'timeseries'
+  | 'moderation'
+  | 'realtime';
+
+/**
+ * Synonyms an app may use for a capability. Normalised by
+ * {@link normalizeCapability} so `llm`, `chat` and `completion` are one type.
+ */
+export const CAPABILITY_ALIASES: Readonly<Record<string, Capability>> = {
+  llm: 'completion',
+  chat: 'completion',
+  text: 'completion',
+  embedding: 'embeddings',
+  embed: 'embeddings',
+  speech_to_text: 'stt',
+  transcribe: 'stt',
+  text_to_speech: 'tts',
+  speak: 'tts',
+  image_gen: 'image',
+  t2i: 'image',
+  image_to_text: 'i2t',
+  vision: 'i2t',
+  image_to_video: 'i2v',
+  realtime_voice: 'realtime',
+};
+
+/** Normalise a capability synonym to its canonical {@link Capability}. */
+export function normalizeCapability(value: string): Capability | null {
+  const key = String(value ?? '').trim().toLowerCase();
+  if (!key) return null;
+  if ((CAPABILITY_ALIASES as Record<string, Capability>)[key]) {
+    return (CAPABILITY_ALIASES as Record<string, Capability>)[key];
+  }
+  const known: Capability[] = [
+    'completion',
+    'embeddings',
+    'stt',
+    'tts',
+    'image',
+    'i2t',
+    'i2v',
+    'ocr',
+    'timeseries',
+    'moderation',
+    'realtime',
+  ];
+  return known.includes(key as Capability) ? (key as Capability) : null;
+}
+
+/**
+ * The sentinel candidate that asks Nexus to resolve a model from the caller's
+ * own preferences and compliance policy. It is never sent to an env provider.
+ */
+export const AUTO_MODEL_ID = 'auto';
+
+/** True for `auto` and `auto:<tier>`. */
+export function isAutoModelId(model: string | undefined | null): boolean {
+  return /^auto(?::(?:low|medium|high|xhigh|max))?$/i.test(String(model ?? '').trim());
+}
+
+/** Parse `auto` / `auto:<tier>` into its cost band (chat only). */
+export function parseAutoModelRef(model: string): { isAuto: boolean; tier: string | null } {
+  const raw = String(model ?? '').trim();
+  const match = /^auto(?::(low|medium|high|xhigh|max))?$/i.exec(raw);
+  if (!match) return { isAuto: false, tier: null };
+  return { isAuto: true, tier: (match[1] ?? null)?.toLowerCase() ?? null };
+}
 
 /**
  * Who pays for a call.
@@ -45,6 +132,22 @@ export type BillTo =
  */
 export type Enforcement = 'preferred' | 'enforced';
 
+/**
+ * Confidential-computing requirements.
+ *
+ * Two independent properties:
+ * - `network` — the payload is sealed end-to-end to the edge (our software; the
+ *   client holds the key, so the relay cannot read it). This is what
+ *   `e2eOnly` means; setting either is equivalent.
+ * - `hardware` — the provider runs in attested hardware confidential computing
+ *   (TEE / confidential GPU). Requires an attestation; a bare claim is not
+ *   enough.
+ */
+export interface ConfidentialComputingConfig {
+  network?: boolean;
+  hardware?: boolean;
+}
+
 /** Country/compliance filters, forwarded to the Nexus route fence. */
 export interface ComplianceConfig {
   countries?: string[];
@@ -52,6 +155,8 @@ export interface ComplianceConfig {
   compliances?: string[];
   hosting?: ('public' | 'managed' | 'edge' | 'private')[];
   sla?: string;
+  /** Confidential-computing requirements (network E2E and/or hardware TEE). */
+  confidentialComputing?: ConfidentialComputingConfig;
   enforcement?: Enforcement;
 }
 
@@ -64,10 +169,29 @@ export interface ChatRequest {
   messages: ChatMessage[];
   temperature?: number;
   maxTokens?: number;
+  /**
+   * Reasoning effort for the turn (`none|minimal|low|medium|high|xhigh`). Sent as
+   * `reasoning_effort`; when omitted, Nexus defaults to the highest effort the
+   * selected model advertises (`xhigh`).
+   */
+  reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   /** Extra model parameters (reasoning, voice, …), passed through. */
   parameters?: Record<string, unknown>;
+  /** Minimum context window (tokens) the resolved model must have. */
+  minContextWindow?: number;
+  /** Preferred quantization(s) for an edge model (e.g. `q4_k_m`, `fp8`). */
+  quantization?: string[];
+  /** Prefer green-energy edge hosting. */
+  greenEnergy?: boolean;
+  /** Only resolve models that can serve an end-to-end sealed relay (edge-hosted). */
+  e2eOnly?: boolean;
   billTo?: BillTo;
   compliance?: ComplianceConfig;
+  /**
+   * Append the `auto` sentinel as the last candidate (default: the instance
+   * setting, which defaults to `true`). Set `false` for "listed only".
+   */
+  auto?: boolean;
   /** Per-call override for the platform-paid billing fallback. */
   onBillingFallback?: (event: BillingFallbackEvent) => void;
   signal?: AbortSignal;
@@ -80,8 +204,18 @@ export interface EmbeddingsRequest {
   input: string | string[];
   dimensions?: number;
   parameters?: Record<string, unknown>;
+  /** Minimum context window (tokens) the resolved model must have. */
+  minContextWindow?: number;
+  /** Preferred quantization(s) for an edge model. */
+  quantization?: string[];
+  /** Prefer green-energy edge hosting. */
+  greenEnergy?: boolean;
+  /** Only resolve models that can serve an end-to-end sealed relay (edge-hosted). */
+  e2eOnly?: boolean;
   billTo?: BillTo;
   compliance?: ComplianceConfig;
+  /** Append the `auto` sentinel as the last candidate (default: instance setting). */
+  auto?: boolean;
   /** Per-call override for the platform-paid billing fallback. */
   onBillingFallback?: (event: BillingFallbackEvent) => void;
   signal?: AbortSignal;
@@ -123,7 +257,19 @@ export interface ProfileRegistration {
 /** Profiles keyed by model type, then by profile id. */
 export type ProfileMap = Partial<Record<Capability, Record<string, ProfileRegistration>>>;
 
-/** A simple alias: `profile: 'fast'` → `model: 'deepseek-4.1-flash'`. */
+/**
+ * Ordered model preferences keyed by model type — the app's own chain.
+ *
+ * This is the provider-agnostic rail: the model id is the same whether it is
+ * served by a local sidecar, Nexus, or an env provider. There is no per-provider
+ * model map because Nexus is model-transparent.
+ */
+export type ModelPreferences = Partial<Record<Capability, Array<string | ModelCandidate>>>;
+
+/** Legacy per-provider default model ids (used only when a candidate has none). */
+export type ProviderModelDefaults = Partial<Record<ProviderName, string>>;
+
+/** A simple alias: `profile: 'fast'` → `model: 'deepseek/deepseek-v4.1-flash'`. */
 export interface AliasRegistration {
   id: string;
   target: string;
@@ -231,10 +377,37 @@ export interface NexusInferenceConfig {
     anthropicApiKey?: string;
     anthropicBaseUrl?: string;
   };
-  /** Default chat model per provider. */
-  models?: Partial<Record<ProviderName, string>>;
-  /** Default embedding model per provider. */
-  embeddingModels?: Partial<Record<ProviderName, string>>;
+  /**
+   * Ordered model preferences keyed by model type — the app's own chain.
+   *
+   * This is the provider-agnostic rail: a model id is the same whether a local
+   * sidecar, Nexus, or an env provider serves it. There is no per-provider map
+   * because Nexus is model-transparent.
+   *
+   * ```ts
+   * models: {
+   *   completion: ['mistral-medium-latest', 'gpt-6', 'auto'],
+   *   embeddings: ['qwen3-embedding-0.6b', 'mistral-embed', 'auto'],
+   *   tts: ['gpt-audio-mini', 'auto'],
+   *   stt: ['mistral-transcribe', 'gpt-stt', 'auto'],
+   * }
+   * ```
+   *
+   * The app developer controls the order and the envs: if `gpt-6` is first,
+   * `OPENAI_API_KEY` must be set. A local sidecar id (registered in
+   * `localModels`) is tried before any cloud provider, so an embeddings list
+   * that names the sidecar uses it over the cloud when it is available.
+   */
+  models?: ModelPreferences;
+  /**
+   * Legacy per-provider default model ids (deprecated).
+   *
+   * Only used when a candidate carries no model id at all (the bare
+   * `ai.chat({ messages })` rail). Prefer `models`, which is provider-agnostic.
+   */
+  providerDefaults?: ProviderModelDefaults;
+  /** Alias for `models` (capability-keyed). */
+  preferences?: ModelPreferences;
   /** `nexus` (default) tries Nexus first; `local` skips Nexus. */
   prefer?: 'nexus' | 'local' | 'auto';
   /** Which errors trigger a fallback. Default `all`. */
@@ -265,6 +438,18 @@ export interface NexusInferenceConfig {
   profiles?: ProfileMap;
   /** Simple aliases. */
   aliases?: AliasRegistration[];
+  /**
+   * Append the `auto` sentinel to every candidate chain (default `true`).
+   * `auto` asks Nexus to resolve a model from the caller's own preferences and
+   * compliance policy; when Nexus cannot resolve it, the SDK falls back to
+   * `preferences[capability]`. Set `false` for "listed only" behaviour.
+   */
+  auto?: boolean;
+  /**
+   * Normalise every provider response to the OpenAI shape (default `false`).
+   * When true, a consumer never branches on which provider served the call.
+   */
+  normalize?: boolean;
   /** Called for every request/response/error/fallback/usage event. */
   onEvent?: (event: InferenceEvent) => void;
   /** Command sender for web search/fetch (a `NexusClient` is compatible). */
@@ -279,6 +464,8 @@ export interface ResolveEndpointRequest {
   profile?: string;
   models?: Array<string | ModelCandidate>;
   billTo?: BillTo;
+  /** Append the `auto` sentinel as the last candidate (default: instance setting). */
+  auto?: boolean;
 }
 
 export interface ResolvedEndpoint {
@@ -358,6 +545,8 @@ export interface ChatBuilder {
   parameters(params: Record<string, unknown>): this;
   billTo(target: BillTo): this;
   compliance(config: ComplianceConfig): this;
+  /** Append the `auto` sentinel as the last candidate (default: instance setting). */
+  auto(enabled: boolean): this;
   timeout(ms: number): this;
   signal(signal: AbortSignal): this;
   onError(handler: (error: InferenceError) => void): this;
@@ -376,6 +565,8 @@ export interface EmbeddingsBuilder {
   parameters(params: Record<string, unknown>): this;
   billTo(target: BillTo): this;
   compliance(config: ComplianceConfig): this;
+  /** Append the `auto` sentinel as the last candidate (default: instance setting). */
+  auto(enabled: boolean): this;
   timeout(ms: number): this;
   signal(signal: AbortSignal): this;
   onError(handler: (error: InferenceError) => void): this;
@@ -417,21 +608,30 @@ export interface InferenceClient {
   };
 }
 
-const DEFAULT_MODELS: Record<ProviderName, string> = {
+/**
+ * The latest model id per provider, for apps that want a sane default.
+ *
+ * The SDK never invents a model: an app that names no model gets `model: ''`
+ * and the provider decides. Use this constant in `models` or `providerDefaults`
+ * when you want the current generation. It is the ONE place to update the SDK's
+ * idea of "latest" — no model id is hardcoded in the routing logic.
+ *
+ * `openai: 'gpt-6'` is the current general model; `gpt-6-astra` is the top tier.
+ */
+export const LATEST_MODELS: Readonly<Record<ProviderName, string>> = {
   nexus: '',
   local: '',
-  mistral: 'mistral-small-latest',
-  openai: 'gpt-4o-mini',
+  mistral: 'mistral-medium-latest',
+  openai: 'gpt-6',
   openrouter: '',
   deepseek: 'deepseek-chat',
-  anthropic: 'claude-3-5-sonnet-latest',
+  anthropic: 'claude-sonnet-latest',
 };
 
-const DEFAULT_EMBEDDING_MODELS: Partial<Record<ProviderName, string>> = {
+export const LATEST_EMBEDDING_MODELS: Readonly<Partial<Record<ProviderName, string>>> = {
   mistral: 'mistral-embed',
-  openai: 'text-embedding-3-small',
-  openrouter: 'openai/text-embedding-3-small',
-  deepseek: 'text-embedding-3-small',
+  openai: 'text-embedding-3-large',
+  openrouter: 'openai/text-embedding-3-large',
 };
 
 function currentEnv(): Record<string, string | undefined> {
@@ -495,6 +695,8 @@ function providerOrderFor(
   config: NexusInferenceConfig,
   localModels: readonly LocalModelRegistration[],
 ): ProviderName[] {
+  // `auto` is a Nexus-side resolution: no env provider can serve it.
+  if (isAutoModelId(model)) return nexusConfigured(config) ? ['nexus'] : [];
   const local = localFor(model, capability, localModels);
   const env = envProviders(config);
   if (config.prefer === 'local') return local ? ['local', ...env] : env;
@@ -507,12 +709,36 @@ function providerOrderFor(
 function providerDefault(
   name: ProviderName,
   capability: Capability,
-  config: NexusInferenceConfig,
+  providerDefaults: ProviderModelDefaults,
 ): string {
   if (capability === 'embeddings') {
-    return config.embeddingModels?.[name] ?? DEFAULT_EMBEDDING_MODELS[name] ?? '';
+    return providerDefaults[name] ?? LATEST_EMBEDDING_MODELS[name] ?? '';
   }
-  return config.models?.[name] ?? DEFAULT_MODELS[name] ?? '';
+  return providerDefaults[name] ?? LATEST_MODELS[name] ?? '';
+}
+
+/**
+ * Split the `models` config into its two accepted shapes.
+ *
+ * A capability key with an array is the new provider-agnostic preference rail;
+ * a provider key with a string is the legacy per-provider default. Both may be
+ * present, so an app can migrate one capability at a time.
+ */
+function splitModels(models?: ModelPreferences | ProviderModelDefaults): {
+  capabilityModels: ModelPreferences;
+  providerModels: ProviderModelDefaults;
+} {
+  const capabilityModels: ModelPreferences = {};
+  const providerModels: ProviderModelDefaults = {};
+  for (const [key, value] of Object.entries(models ?? {})) {
+    if (Array.isArray(value)) {
+      const capability = normalizeCapability(key);
+      if (capability) capabilityModels[capability] = value as Array<string | ModelCandidate>;
+    } else if (typeof value === 'string') {
+      providerModels[key as ProviderName] = value;
+    }
+  }
+  return { capabilityModels, providerModels };
 }
 
 function shouldFallback(
@@ -558,6 +784,76 @@ function usageOf(data: unknown): UsageInfo | undefined {
     totalTokens: num(u.total_tokens ?? u.totalTokens),
     costUsd: num(u.cost_usd ?? u.costUsd) ?? null,
   };
+}
+
+/**
+ * Map a provider chat response to the OpenAI `chat.completion` shape.
+ *
+ * OpenAI-compatible providers already return it; Anthropic returns
+ * `content: [{ type: 'text', text }]` and is folded here. The point is that a
+ * consumer with `normalize: true` never branches on which provider served the
+ * call — including when `auto` resolved to a different one than expected.
+ */
+function normalizeChatResult(data: unknown): unknown {
+  if (!data || typeof data !== 'object') return data;
+  const d = data as Record<string, unknown>;
+  if (Array.isArray(d.choices)) return data;
+  const content = d.content;
+  if (Array.isArray(content)) {
+    const text = content
+      .map((part) =>
+        part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string'
+          ? (part as { text: string }).text
+          : '',
+      )
+      .join('');
+    const usage = d.usage as { input_tokens?: number; output_tokens?: number } | undefined;
+    return {
+      id: (d.id as string) ?? null,
+      object: 'chat.completion',
+      created: Math.floor(Date.now() / 1000),
+      model: (d.model as string) ?? null,
+      choices: [
+        {
+          index: 0,
+          message: { role: 'assistant', content: text },
+          finish_reason: (d.stop_reason as string) ?? null,
+        },
+      ],
+      ...(usage
+        ? {
+            usage: {
+              prompt_tokens: usage.input_tokens ?? 0,
+              completion_tokens: usage.output_tokens ?? 0,
+              total_tokens: (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0),
+            },
+          }
+        : {}),
+    };
+  }
+  return data;
+}
+
+/** Map a provider embeddings response to the OpenAI shape (already the case). */
+function normalizeEmbeddingsResult(data: unknown): unknown {
+  if (!data || typeof data !== 'object') return data;
+  const d = data as Record<string, unknown>;
+  if (Array.isArray(d.data)) return data;
+  const embedding = d.embedding;
+  if (Array.isArray(embedding)) {
+    return {
+      object: 'list',
+      model: (d.model as string) ?? null,
+      data: [{ object: 'embedding', index: 0, embedding }],
+    };
+  }
+  return data;
+}
+
+function normalizeResult(capability: Capability, data: unknown): unknown {
+  if (capability === 'embeddings') return normalizeEmbeddingsResult(data);
+  if (capability === 'completion') return normalizeChatResult(data);
+  return data;
 }
 
 async function postJson(
@@ -610,9 +906,49 @@ function complianceHeaders(compliance?: ComplianceConfig): Record<string, string
     ...(compliance.compliances?.length ? { compliances: compliance.compliances } : {}),
     ...(compliance.hosting?.length ? { hosting: compliance.hosting } : {}),
     ...(compliance.sla ? { sla: compliance.sla } : {}),
+    ...(compliance.confidentialComputing
+      ? { confidentialComputing: compliance.confidentialComputing }
+      : {}),
   });
   headers['x-anx-compliance-mode'] = compliance.enforcement ?? 'preferred';
   return headers;
+}
+
+/**
+ * Per-request model-parameter filters for `auto` resolution.
+ *
+ * Merged with the instance-level `nexus.filters` so a caller's `dimensions` /
+ * `minContextWindow` / `quantization` / `greenEnergy` narrow the auto pick.
+ */
+function filtersHeader(req: ChatRequest | EmbeddingsRequest): Record<string, string> {
+  const filters: Record<string, unknown> = {};
+  if (req.minContextWindow != null) filters.minContextWindow = req.minContextWindow;
+  if ('dimensions' in req && req.dimensions != null) {
+    filters.embeddingDimensions = req.dimensions;
+  }
+  if (req.quantization?.length) filters.quantization = req.quantization;
+  if (req.greenEnergy === true) filters.greenEnergy = true;
+  if (req.e2eOnly === true) filters.e2eOnly = true;
+  if (req.compliance?.confidentialComputing) {
+    filters.confidentialComputing = req.compliance.confidentialComputing;
+  }
+  return Object.keys(filters).length ? { 'x-anx-filters': JSON.stringify(filters) } : {};
+}
+
+function mergeFilterHeaders(
+  base: Record<string, string>,
+  req: ChatRequest | EmbeddingsRequest,
+): Record<string, string> {
+  const perRequest = filtersHeader(req);
+  const baseFilters = base['x-anx-filters'];
+  const requestFilters = perRequest['x-anx-filters'];
+  if (!baseFilters || !requestFilters) return { ...base, ...perRequest };
+  try {
+    const merged = { ...JSON.parse(baseFilters), ...JSON.parse(requestFilters) };
+    return { ...base, ...perRequest, 'x-anx-filters': JSON.stringify(merged) };
+  } catch {
+    return { ...base, ...perRequest };
+  }
 }
 
 function openAiCompatible(
@@ -630,6 +966,7 @@ function openAiCompatible(
         messages: req.messages,
         ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
         ...(req.maxTokens !== undefined ? { max_tokens: req.maxTokens } : {}),
+        ...(req.reasoningEffort ? { reasoning_effort: req.reasoningEffort } : {}),
         ...(params ?? {}),
       }, req.signal),
     embeddings: (req: EmbeddingsRequest, model: string, fetchImpl: typeof fetch, params?: Record<string, unknown>) =>
@@ -698,6 +1035,14 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
   const fetchImpl: typeof fetch = resolvedFetch;
 
   const localModels: LocalModelRegistration[] = [...(config.localModels ?? [])];
+  // `models` is the capability-keyed preference rail. A legacy per-provider
+  // string value is tolerated at runtime and folded into `providerDefaults`.
+  const { capabilityModels, providerModels } = splitModels(config.models);
+  const providerDefaults: ProviderModelDefaults = {
+    ...providerModels,
+    ...(config.providerDefaults ?? {}),
+  };
+  const preferences: ModelPreferences = { ...capabilityModels, ...(config.preferences ?? {}) };
   const profiles: ProfileMap = {};
   for (const [capability, map] of Object.entries(config.profiles ?? {})) {
     profiles[capability as Capability] = { ...(map as Record<string, ProfileRegistration>) };
@@ -746,6 +1091,15 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
   /** Ordered candidates for a request (inline list > profile > alias > model). */
   function candidatesFor(
     capability: Capability,
+    req: { model?: string; profile?: string; models?: Array<string | ModelCandidate>; auto?: boolean },
+  ): Candidate[] {
+    const base = resolveCandidates(capability, req);
+    return withAutoCandidate(base, req.auto);
+  }
+
+  /** The caller's own chain, before the `auto` sentinel is appended. */
+  function resolveCandidates(
+    capability: Capability,
     req: { model?: string; profile?: string; models?: Array<string | ModelCandidate> },
   ): Candidate[] {
     if (req.models?.length) return req.models.map(normalizeCandidate);
@@ -764,7 +1118,36 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
       const alias = aliases.get(req.profile);
       if (alias) return [{ model: alias.target }];
     }
-    return [{ model: req.model ?? '' }];
+    if (req.model) return [{ model: req.model }];
+    // No explicit model: the app's global preference list is the default chain.
+    const preferred = preferences[capability];
+    if (preferred?.length) return preferred.map(normalizeCandidate);
+    return [{ model: '' }];
+  }
+
+  /**
+   * The app's global preference list for a capability, as candidates.
+   *
+   * This is how `auto` resolves locally: when Nexus cannot resolve it, the SDK
+   * walks this list through the normal local → Nexus → env order. A local
+   * sidecar id in the list is matched by `localFor`, so it is tried first.
+   */
+  function localAutoCandidates(capability: Capability): Candidate[] {
+    const list = preferences[capability];
+    if (!list?.length) return [];
+    return list.map(normalizeCandidate);
+  }
+
+  /**
+   * Append the `auto` sentinel unless the caller disabled it or the chain
+   * already names it. `auto` is the last resort: the SDK has already tried
+   * every listed model by the time it is reached.
+   */
+  function withAutoCandidate(candidates: Candidate[], requestAuto?: boolean): Candidate[] {
+    const enabled = requestAuto ?? config.auto ?? true;
+    if (!enabled) return candidates;
+    if (candidates.some((c) => isAutoModelId(c.model))) return candidates;
+    return [...candidates, { model: AUTO_MODEL_ID }];
   }
 
   function endpointFor(
@@ -779,7 +1162,7 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
           baseUrl: trimBase(config.nexus?.baseUrl ?? ''),
           apiKey: config.nexus?.apiKey ?? '',
           headers: config.nexus?.filters ? { 'x-anx-filters': config.nexus.filters } : {},
-          model: model || providerDefault('nexus', capability, config),
+          model: model || providerDefault('nexus', capability, providerDefaults),
         };
       case 'local': {
         const local = localFor(model, capability, localModels);
@@ -796,35 +1179,35 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
           baseUrl: trimBase(f.mistralBaseUrl ?? 'https://api.mistral.ai/v1'),
           apiKey: f.mistralApiKey ?? '',
           headers: {},
-          model: model || providerDefault('mistral', capability, config),
+          model: model || providerDefault('mistral', capability, providerDefaults),
         };
       case 'openai':
         return {
           baseUrl: trimBase(f.openaiBaseUrl ?? 'https://api.openai.com/v1'),
           apiKey: f.openaiApiKey ?? '',
           headers: {},
-          model: model || providerDefault('openai', capability, config),
+          model: model || providerDefault('openai', capability, providerDefaults),
         };
       case 'openrouter':
         return {
           baseUrl: trimBase(f.openrouterBaseUrl ?? 'https://openrouter.ai/api/v1'),
           apiKey: f.openrouterApiKey ?? '',
           headers: {},
-          model: model || providerDefault('openrouter', capability, config),
+          model: model || providerDefault('openrouter', capability, providerDefaults),
         };
       case 'deepseek':
         return {
           baseUrl: trimBase(f.deepseekBaseUrl ?? 'https://api.deepseek.com/v1'),
           apiKey: f.deepseekApiKey ?? '',
           headers: {},
-          model: model || providerDefault('deepseek', capability, config),
+          model: model || providerDefault('deepseek', capability, providerDefaults),
         };
       case 'anthropic':
         return {
           baseUrl: trimBase(f.anthropicBaseUrl ?? 'https://api.anthropic.com/v1'),
           apiKey: f.anthropicApiKey ?? '',
           headers: {},
-          model: model || providerDefault('anthropic', capability, config),
+          model: model || providerDefault('anthropic', capability, providerDefaults),
         };
       default:
         return null;
@@ -847,7 +1230,51 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
       return anthropicChat(ep.baseUrl, ep.apiKey, req as ChatRequest, ep.model, fetchImpl);
     }
     // Only Nexus understands the compliance headers; env providers ignore them.
-    const headers = name === 'nexus' ? { ...ep.headers, ...complianceHeaders(req.compliance) } : ep.headers;
+    const headers =
+      name === 'nexus'
+        ? { ...mergeFilterHeaders(ep.headers, req), ...complianceHeaders(req.compliance) }
+        : ep.headers;
+    // Edge-hosted models go through the sealed E2E endpoint; a non-edge model
+    // returns null here and falls through to the normal endpoint.
+    if (name === 'nexus' && capability === 'completion') {
+      const e2e = await callNexusE2E(
+        ep.baseUrl,
+        ep.apiKey,
+        ep.model,
+        {
+          messages: (req as ChatRequest).messages,
+          ...((req as ChatRequest).temperature !== undefined
+            ? { temperature: (req as ChatRequest).temperature }
+            : {}),
+          ...((req as ChatRequest).maxTokens !== undefined
+            ? { max_tokens: (req as ChatRequest).maxTokens }
+            : {}),
+          ...((req as ChatRequest).reasoningEffort
+            ? { reasoning_effort: (req as ChatRequest).reasoningEffort }
+            : {}),
+          ...(params ?? {}),
+        },
+        fetchImpl,
+        { requireE2E: (req as ChatRequest).e2eOnly === true },
+      );
+      if (e2e) return e2e;
+    }
+    if (name === 'nexus' && capability === 'embeddings') {
+      const emb = req as EmbeddingsRequest;
+      const e2e = await callNexusE2E(
+        ep.baseUrl,
+        ep.apiKey,
+        ep.model,
+        {
+          input: emb.input,
+          ...(emb.dimensions !== undefined ? { dimensions: emb.dimensions } : {}),
+          ...(params ?? {}),
+        },
+        fetchImpl,
+        { requireE2E: emb.e2eOnly === true, endpoint: 'embeddings' },
+      );
+      if (e2e) return e2e;
+    }
     const adapter = openAiCompatible(name, ep.baseUrl, ep.apiKey, headers);
     if (capability === 'embeddings') {
       return adapter.embeddings(req as EmbeddingsRequest, ep.model, fetchImpl, params);
@@ -863,11 +1290,17 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
     const billToPresent = !!req.billTo;
     let lastError: InferenceError | null = null;
     let attempted = false;
-    for (const candidate of candidates) {
+    let autoSkipped = false;
+    /** Models already tried, so a local `auto` does not repeat a failed candidate. */
+    const attemptedModels = new Set<string>();
+
+    /** Try one candidate through its provider order; `null` when none served. */
+    const attempt = async (candidate: Candidate): Promise<T | null> => {
       const order = providerOrderFor(candidate.model, capability, config, localModels);
       for (const name of order) {
         if (name === 'nexus' && !nexusAvailable()) continue;
         attempted = true;
+        attemptedModels.add(candidate.model);
         const started = Date.now();
         emit({ type: 'request', provider: name, model: candidate.model, capability, ...(req.billTo ? { billTo: req.billTo } : {}) });
         try {
@@ -885,7 +1318,7 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
             ...(req.billTo ? { billTo: req.billTo } : {}),
           });
           if (usage) emit({ type: 'usage', provider: name, model: candidate.model, usage, ...(req.billTo ? { billTo: req.billTo } : {}) });
-          return result as T;
+          return (config.normalize ? normalizeResult(capability, result) : result) as T;
         } catch (err) {
           const error =
             err instanceof InferenceError
@@ -913,13 +1346,64 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
             config.onBillingFallback?.(event);
             req.onBillingFallback?.(event);
           }
-          if (!shouldFallback(error, config, billToPresent)) throw error;
+          if (!shouldFallback(error, config, billToPresent)) {
+            // `auto` that Nexus could not resolve is the one error the SDK is
+            // meant to recover from locally; everything else is terminal.
+            if (isAutoModelId(candidate.model) && error.code === 'auto_model_unresolved') {
+              return null;
+            }
+            throw error;
+          }
           const next = order[order.indexOf(name) + 1];
           if (next) emit({ type: 'fallback', from: name, to: next, reason: error.code ?? String(error.status ?? 'network'), error });
         }
       }
+      return null;
+    };
+
+    for (const candidate of candidates) {
+      if (isAutoModelId(candidate.model)) {
+        // 1. Nexus resolves it server-side from the caller's own policy.
+        if (nexusConfigured(config) && nexusAvailable()) {
+          const resolved = await attempt(candidate);
+          if (resolved !== null) return resolved;
+          // A terminal error (e.g. a user's billing failure on a `billTo` call)
+          // must not be papered over by a local fallback. `auto_model_unresolved`
+          // is the one error the SDK is meant to recover from locally.
+          const terminal = lastError as InferenceError | null;
+          if (
+            terminal &&
+            !shouldFallback(terminal, config, billToPresent) &&
+            terminal.code !== 'auto_model_unresolved'
+          ) {
+            throw terminal;
+          }
+        }
+        // 2. Local resolution from the app's global preference list, skipping
+        // models the caller's own chain already tried.
+        const local = localAutoCandidates(capability).filter(
+          (sub) => !attemptedModels.has(sub.model),
+        );
+        if (local.length === 0) {
+          if (nexusConfigured(config)) autoSkipped = true;
+          continue;
+        }
+        for (const sub of local) {
+          const resolved = await attempt(sub);
+          if (resolved !== null) return resolved;
+        }
+        continue;
+      }
+      const resolved = await attempt(candidate);
+      if (resolved !== null) return resolved;
     }
+
     if (!attempted) {
+      if (autoSkipped) {
+        throw new Error(
+          '@nexus/inference-core: `auto` needs Nexus or a `preferences` list (set NEXUS_AI_* or preferences)',
+        );
+      }
       throw new Error(
         '@nexus/inference-core: no provider configured (set NEXUS_AI_* or a local provider key)',
       );
@@ -976,6 +1460,7 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
       parameters(params) { state.parameters = { ...(state.parameters ?? {}), ...params }; return builder; },
       billTo(target) { state.billTo = target; return builder; },
       compliance(cfg) { state.compliance = cfg; return builder; },
+      auto(enabled) { state.auto = enabled; return builder; },
       timeout(ms) { timeoutMs = ms; return builder; },
       signal(signal) { state.signal = signal; return builder; },
       onError() { return builder; },
@@ -1016,6 +1501,7 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
       parameters(params) { state.parameters = { ...(state.parameters ?? {}), ...params }; return builder; },
       billTo(target) { state.billTo = target; return builder; },
       compliance(cfg) { state.compliance = cfg; return builder; },
+      auto(enabled) { state.auto = enabled; return builder; },
       timeout(ms) { timeoutMs = ms; return builder; },
       signal(signal) { state.signal = signal; return builder; },
       onError() { return builder; },
@@ -1128,12 +1614,23 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
     embeddings,
     async resolveEndpoint(req: ResolveEndpointRequest): Promise<ResolvedEndpoint> {
       const candidates = candidatesFor(req.capability, req);
-      const model = candidates[0]?.model ?? '';
+      let model = candidates[0]?.model ?? '';
+      // `auto` resolves to Nexus when it is configured; otherwise to the first
+      // entry of the app's global preference list.
+      if (isAutoModelId(model) && !nexusConfigured(config)) {
+        model = localAutoCandidates(req.capability)[0]?.model ?? '';
+      }
       const order = req.billTo && nexusConfigured(config)
         ? (['nexus', ...providerOrderFor(model, req.capability, config, localModels)] as ProviderName[])
         : providerOrderFor(model, req.capability, config, localModels);
       const name = order[0];
-      if (!name) throw new Error('@nexus/inference-core: no provider configured');
+      if (!name) {
+        throw new Error(
+          isAutoModelId(model)
+            ? '@nexus/inference-core: `auto` needs Nexus or a `preferences` list (set NEXUS_AI_* or preferences)'
+            : '@nexus/inference-core: no provider configured',
+        );
+      }
       const ep = endpointFor(name, model, req.capability);
       if (!ep) throw new Error(`@nexus/inference-core: provider ${name} is not configured`);
       const headers = { ...ep.headers };
@@ -1173,7 +1670,8 @@ export function createInference(input: NexusInferenceConfig = {}): InferenceClie
         return [...localModels];
       },
       registerProfile(capability: Capability, id: string, profile: ProfileRegistration): void {
-        profiles[capability] = { ...(profiles[capability] ?? {}), [id]: profile };
+        const key = normalizeCapability(String(capability)) ?? capability;
+        profiles[key] = { ...(profiles[key] ?? {}), [id]: profile };
       },
       listProfiles(): ProfileMap {
         return profiles;

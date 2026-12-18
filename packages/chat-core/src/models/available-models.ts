@@ -1,6 +1,12 @@
 import { isChatAgentPickerModel } from '../model-capabilities.js';
 import type { ChatModelOverride } from '../types.js';
 
+export type EdgeRoute = {
+  providerId: string;
+  intranet: string[];
+  internet: string[];
+};
+
 export type AvailableChatModel = {
   id: string;
   modelRef: string;
@@ -11,6 +17,12 @@ export type AvailableChatModel = {
   chatPriceCreditsPerMillion: number | null;
   preferredHostingType: ChatModelOverride['preferredHostingType'] | null;
   availableHostingTypes: string[];
+  /**
+   * Direct client-reachable edge routes for this model. A client on the same
+   * network can call the edge itself; region negotiates the session token and
+   * the edge's relay public key so the payload stays sealed from region.
+   */
+  edgeRoutes: EdgeRoute[];
   visionSupported: boolean;
   reasoningSupported: boolean;
   reasoningEffortLevels: string[] | null;
@@ -123,6 +135,15 @@ export function mapAvailableChatModels(raw: unknown): ModelsAvailableCatalog {
       preferredHostingType: hosting(m.preferredHostingType),
       availableHostingTypes: Array.isArray(m.availableHostingTypes)
         ? m.availableHostingTypes.map((t) => String(t))
+        : [],
+      edgeRoutes: Array.isArray(m.edgeRoutes)
+        ? (m.edgeRoutes as Array<Record<string, unknown>>)
+            .map((r) => ({
+              providerId: String(r.providerId || ''),
+              intranet: Array.isArray(r.intranet) ? r.intranet.map((u) => String(u)) : [],
+              internet: Array.isArray(r.internet) ? r.internet.map((u) => String(u)) : [],
+            }))
+            .filter((r) => r.providerId && (r.intranet.length || r.internet.length))
         : [],
       visionSupported: m.visionSupported === true,
       reasoningSupported: m.reasoningSupported === true,
