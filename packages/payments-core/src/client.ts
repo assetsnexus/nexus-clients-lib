@@ -60,11 +60,21 @@ function unwrap<T>(row: any): T {
     throw new NexusPaymentsError(
       err.message || 'Payment request failed',
       err.code || 'PAYMENT_FAILED',
-      row.kind === 'rate_limited' ? 429 : 400,
+      row.response?.responseCode ?? (row.kind === 'rate_limited' ? 429 : 400),
     );
   }
   if (row && typeof row === 'object' && 'responseCode' in row) {
     if (row.responseCode === 200) return (row.responseObject ?? row.data) as T;
+    if (row.responseCode === 202) {
+      const authRequestId =
+        row.responseObject?.authRequestId ?? row.errorObjects?.[0]?.details?.authRequestId;
+      throw new NexusPaymentsError(
+        'Strong customer authentication is required for this payment.',
+        'SCA_REQUIRED',
+        202,
+        authRequestId,
+      );
+    }
     const err = row.errorObjects?.[0] || {};
     throw new NexusPaymentsError(
       err.message || 'Payment request failed',

@@ -79,9 +79,10 @@ export function mountStripePaymentElement(opts: {
  */
 export async function handleStripeReturn(opts: {
   stripe: StripeLike;
-  query: Record<string, string | undefined>;
+  query: Record<string, string | string[] | null | undefined>;
 }): Promise<{ paymentIntentId: string; subscriptionId?: string; status: string } | null> {
-  const clientSecret = opts.query.payment_intent_client_secret;
+  const raw = opts.query.payment_intent_client_secret;
+  const clientSecret = Array.isArray(raw) ? raw[0] : raw;
   if (!clientSecret) return null;
   const { paymentIntent } = await opts.stripe.retrievePaymentIntent(clientSecret);
   if (!paymentIntent) return null;

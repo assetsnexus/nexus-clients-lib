@@ -51,6 +51,17 @@ describe('createNexusPaymentsClient', () => {
       client.purchase({ offerId: 'o1', subscriberType: 'USER', subscriberId: 'u1' }),
     ).rejects.toMatchObject({ code: 'SCA_REQUIRED', authRequestId: 'auth_1' });
   });
+
+  it('surfaces a raw 202 SCA response with the auth request id', async () => {
+    const send = vi.fn(async () => ({
+      responseCode: 202,
+      responseObject: { authRequestId: 'auth_2' },
+    }));
+    const client = createNexusPaymentsClient({ send });
+    await expect(
+      client.purchase({ offerId: 'o1', subscriberType: 'USER', subscriberId: 'u1' }),
+    ).rejects.toMatchObject({ code: 'SCA_REQUIRED', httpStatus: 202, authRequestId: 'auth_2' });
+  });
 });
 
 describe('Stripe Payment Element helper', () => {
