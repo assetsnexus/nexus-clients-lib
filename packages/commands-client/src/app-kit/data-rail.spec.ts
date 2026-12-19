@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDataRail, createSignalReceiver } from './data-rail.js';
+import { createMockCall, fixtureObjectList } from '../testing/index.js';
 
 const rail = createDataRail({
   packageName: '@acme/work',
@@ -274,5 +275,22 @@ describe('createDataRail — E2E mapping (Nexus task -> app model)', () => {
   it('is read-only and exposes a view URL for an out-only provider', () => {
     expect(appRail.isReadOnly('generic:task')).toBe(true);
     expect(appRail.viewUrl('generic:task', 't1', 'https://app.example')).toBe('https://app.example/notes?open=t1');
+  });
+});
+
+
+describe('createDataRail — E2E with the Nexus mock', () => {
+  it('merges a Nexus task and an app task via the mock rail', async () => {
+    const call = createMockCall({
+      'anx.objects.list': async () =>
+        fixtureObjectList([
+          { id: 't1', title: 'Nexus task', providerId: 'native:tasks', origin: { kind: 'nexus' }, body: 'b', status: 'open' },
+          { id: 't2', title: 'App task', providerId: 'acme', origin: { kind: 'app', packageName: 'acme' } },
+        ]),
+    });
+    const out = await rail.query({ type: 'generic:task' }, { call });
+    expect(out.items.map((r) => r.id)).toEqual(['t1', 't2']);
+    expect(out.items[0].origin).toEqual({ kind: 'nexus' });
+    expect(out.items[1].origin).toEqual({ kind: 'app', packageName: 'acme' });
   });
 });
