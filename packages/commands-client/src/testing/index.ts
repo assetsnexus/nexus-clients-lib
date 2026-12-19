@@ -1,4 +1,5 @@
 import { NexusClient, type Transport } from '../client.js';
+import type { DataRailCall } from '../app-kit/data-rail.js';
 import type { CommandResponse } from '../types.js';
 import { StaticTokenProvider } from '../token-provider.js';
 
@@ -221,4 +222,45 @@ export function createTestClient(handlers: Record<string, FixtureHandler>): Nexu
     transport: createInMemoryTransport(handlers),
     maxRetries: 0,
   });
+}
+
+
+/**
+ * A `DataRailCall` for the SDK data rail: routes `anx.objects.*` and
+ * `anx.ai-agents.brain.action` to fixtures, so an app can unit-test its mapping
+ * and merge logic without a region. Dev/test only (the `./testing` export).
+ */
+export function createMockCall(handlers: Record<string, FixtureHandler>): DataRailCall {
+  return async ({ command, payload }) => {
+    const handler = handlers[command];
+    if (!handler) throw new Error(`No fixture for ${command}`);
+    const res = await handler({ command, payload: payload ?? {}, requestId: 'mock' });
+    if (res.responseCode >= 400) {
+      throw new Error(res.errorObjects?.[0]?.message || `mock ${command} failed`);
+    }
+    return res.responseObject;
+  };
+}
+
+/** A merged object-rail list result (`anx.objects.list` / `.search`). */
+export function fixtureObjectList(items: unknown[]): CommandResponse {
+  return fixtureOk({
+    items,
+    total: items.length,
+    offset: 0,
+    limit: items.length,
+    hasMore: false,
+    partial: false,
+    gaps: [],
+  });
+}
+
+/** A single object-rail row (`anx.objects.get`). */
+export function fixtureObjectRow(row: Record<string, unknown>): CommandResponse {
+  return fixtureOk(row);
+}
+
+/** A brain action result (`anx.ai-agents.brain.action`). */
+export function fixtureBrainAction(result: Record<string, unknown>): CommandResponse {
+  return fixtureOk(result);
 }
