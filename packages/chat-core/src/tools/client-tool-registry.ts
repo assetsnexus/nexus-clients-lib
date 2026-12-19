@@ -183,6 +183,22 @@ export class ClientToolRegistry {
   }
 
   /**
+   * Remove a tool by exact or wire name. Returns whether anything was removed.
+   *
+   * Used by a host that swaps its tool surface with its mode (e.g. the desktop
+   * companion drops the 3D scene tools while the avatar is unjailed onto the
+   * desktop), so the model never sees tools that cannot act in the current mode.
+   */
+  unregister(name: string): boolean {
+    const n = normalizeName(name);
+    if (!n) return false;
+    if (this.tools.delete(n)) return true;
+    const entry = this.resolveEntry(n);
+    if (!entry) return false;
+    return this.tools.delete(entry.descriptor.name);
+  }
+
+  /**
    * Resolve an entry by exact name, or by wire form (dots ↔ underscores).
    * Mirrors `isIndexedClientTool`, so a name that passes the index gate always
    * resolves to the same tool here instead of returning null.

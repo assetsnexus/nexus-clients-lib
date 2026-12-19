@@ -90,4 +90,16 @@ describe('ClientToolRegistry access preservation', () => {
     expect(makeRegistry().schemaFor('app.acme.nope')).toBeNull();
     expect(makeRegistry().bindResult('app.acme.nope')).toBeNull();
   });
+
+  it('unregisters by exact or wire name so a mode swap drops the tool', () => {
+    const registry = makeRegistry();
+    expect(registry.unregister('app.acme.suggestion.show')).toBe(true);
+    expect(registry.has('app.acme.suggestion.show')).toBe(false);
+    // Wire form resolves to the same entry.
+    expect(registry.unregister('app_acme_note_create')).toBe(true);
+    expect(registry.has('app.acme.note.create')).toBe(false);
+    // Unknown / blank names are a no-op.
+    expect(registry.unregister('app.acme.nope')).toBe(false);
+    expect(registry.unregister('')).toBe(false);
+  });
 });

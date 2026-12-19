@@ -2128,6 +2128,12 @@ export type NexusChat = {
   ) => Promise<UploadAttachmentResult>;
   registerTool: (descriptor: ChatToolDescriptor, handler: (args: unknown) => Promise<unknown> | unknown) => void;
   /**
+   * Remove a previously registered client tool by name (exact or wire form).
+   * Returns whether anything was removed. Lets a host swap its tool surface with
+   * its mode (e.g. drop the 3D scene tools while the avatar is unjailed).
+   */
+  unregisterTool: (name: string) => boolean;
+  /**
    * Register a client tool in the shared registry. `availability: 'discoverable'`
    * keeps its schema off the wire (only the index rides along) and binds on demand.
    * A blank name or a non-function handler is ignored.
@@ -3787,6 +3793,9 @@ export function createNexusChat(opts: CreateNexusChatOptions): NexusChat {
     getConversationSummary,
     registerTool(descriptor, handler) {
       toolRegistry.registerDescriptor(descriptor, handler);
+    },
+    unregisterTool(name) {
+      return toolRegistry.unregister(name);
     },
     registerClientTool(input) {
       toolRegistry.register(input);
